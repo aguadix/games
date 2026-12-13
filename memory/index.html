@@ -3,6 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate" />
   <title>5x4 Numeric Memory</title>
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -56,6 +57,8 @@
       display: block;
       cursor: pointer;
       flex-shrink: 0;
+      touch-action: none;
+      -webkit-tap-highlight-color: transparent;
     }
     .controls {
       display: flex;
@@ -93,34 +96,272 @@
   </div>
 
   <script>
-    const GAP = 6;
-    const PAIRS = 10;
-    const TOTAL_TILES = PAIRS * 2; // 20 tiles (5x4)
+    (function () {
+      const GAP = 6;
+      const PAIRS = 10;
+      const TOTAL_TILES = PAIRS * 2;
 
-    const topbar = document.getElementById("topbar");
-    const lblStats = document.getElementById("stats");
-    const lblInfo = document.getElementById("info");
-    const canvas = document.getElementById("board");
-    const ctx = canvas.getContext("2d");
-    const controls = document.getElementById("controls");
-    const btnNew = document.getElementById("btnNew");
+      const topbar = document.getElementById("topbar");
+      const lblStats = document.getElementById("stats");
+      const lblInfo = document.getElementById("info");
+      const canvas = document.getElementById("board");
+      const ctx = canvas.getContext("2d");
+      const controls = document.getElementById("controls");
+      const btnNew = document.getElementById("btnNew");
 
-    let cols = 4;
-    let rows = 5;
-    let cellSize = 64;
-    let boardW = 286;
-    let boardH = 356;
+      let cols = 4;
+      let rows = 5;
+      let cellSize = 64;
+      let boardW = 286;
+      let boardH = 356;
 
-    let tiles = [];       // length 20, values 1..10
-    let matched = [];     // boolean[20]
-    let openIndices = []; // currently flipped unmatched indices (0, 1, or 2)
-    let moves = 0;
-    let pairsFound = 0;
-    let hideTimer = null;
-    let resizeRaf = null;
+      let tiles = [];
+      let matched = [];
+      let openIndices = [];
+      let moves = 0;
+      let pairsFound = 0;
+      let hideTimer = null;
+      let resizeRaf = null;
+      let lastPointerTime = 0;
 
-    function getViewportSize() {
-      const vv = window.visualViewport;
-      const w = vv ? vv.width : document.documentElement.clientWidth || window.innerWidth;
-      const h = vv ? vv.height : document.documentElement.clientHeight || window.innerHeight;
-      return { w: Math.max(260, w), h:
+      function getViewportSize() {
+        const vv = window.visualViewport;
+        const w = vv && vv.width ? vv.width : (document.documentElement.clientWidth || window.innerWidth || 360);
+        const h = vv && vv.height ? vv.height : (document.documentElement.clientHeight || window.innerHeight || 640);
+        return { w: Math.max(260, w), h: Math.max(360, h) };
+      }
+
+      function computeSize() {
+        const dpr = Math.min(window.devicePixelRatio || 1, 3);
+        const { w, h } = getViewportSize();
+
+        if (w > h * 1.15) {
+          cols = 5;
+          rows = 4;
+        } else {
+          cols = 4;
+          rows = 5;
+        }
+
+        const uiHeight =
+          (topbar ? topbar.offsetHeight : 24) +
+          (lblStats ? lblStats.offsetHeight : 26) +
+          (lblInfo ? lblInfo.offsetHeight : 22) +
+          (controls ? controls.offsetHeight : 44) +
+          54;
+
+        const availW = Math.max(200, Math.min(w - 24, 480));
+        const availH = Math.max(200, h - uiHeight);
+
+        const maxCellW = Math.floor((availW - GAP * (cols + 1)) / cols);
+        const maxCellH = Math.floor((availH - GAP * (rows + 1)) / rows);
+        cellSize = Math.max(34, Math.min(maxCellW, maxCellH, 96));
+
+        boardW = GAP + cols * (cellSize + GAP);
+        boardH = GAP + rows * (cellSize + GAP);
+
+        canvas.style.width = boardW + "px";
+        canvas.style.height = boardH + "px";
+        canvas.width = Math.max(1, Math.round(boardW * dpr));
+        canvas.height = Math.max(1, Math.round(boardH * dpr));
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      }
+
+      function shuffle(arr) {
+        for (let i = arr.length - 1; i > 0; i--) {
+          const j = Math.floor(Math.random() * (i + 1));
+          const tmp = arr[i];
+          arr[i] = arr[j];
+          arr[j] = tmp;
+        }
+        return arr;
+      }
+
+      function clearPendingHide() {
+        if (hideTimer !== null) {
+          clearTimeout(hideTimer);
+          hideTimer = null;
+        }
+      }
+
+      function newGame() {
+        clearPendingHide();
+        const deck = [];
+        for (let v = 1; v <= PAIRS; v++) {
+          deck.push(v, v);
+        }
+        tiles = shuffle(deck);
+        matched = Array(TOTAL_TILES).fill(false);
+        openIndices = [];
+        moves = 0;
+        pairsFound = 0;
+        render();
+      }
+
+      function drawRoundedRect(x, y, w, h, r) {
+        const radius = Math.min(r, w / 2, h / 2);
+        ctx.beginPath();
+        ctx.moveTo(x + radius, y);
+        ctx.arcTo(x + w, y, x + w, y + h, radius);
+        ctx.arcTo(x + w, y + h, x, y + h, radius);
+        ctx.arcTo(x, y + h, x, y, radius);
+        ctx.arcTo(x, y, x + w, y, radius);
+        ctx.closePath();
+      }
+
+      function render() {
+        ctx.clearRect(0, 0, boardW, boardH);
+        const step = cellSize + GAP;
+        const fontPx = Math.max(16, Math.min(34, Math.round(cellSize * 0.42)));
+        const isMismatchPair = openIndices.length === 2;
+
+        for (let idx = 0; idx < TOTAL_TILES; idx++) {
+          const r = Math.floor(idx / cols);
+          const c = idx % cols;
+          const x = GAP + c * step;
+          const y = GAP + r * step;
+
+          const isMatched = matched[idx];
+          const isOpen = openIndices.includes(idx);
+
+          let bg = "#28354a";
+          let border = "#364663";
+          if (isMatched) {
+            bg = "#2e6f40";
+            border = "#3d8b53";
+          } else if (isOpen) {
+            bg = isMismatchPair ? "#8b3a3a" : "#2b6cb0";
+            border = isMismatchPair ? "#b85454" : "#4ea8de";
+          }
+
+          drawRoundedRect(x, y, cellSize, cellSize, 6);
+          ctx.fillStyle = bg;
+          ctx.fill();
+          ctx.lineWidth = 1.5;
+          ctx.strokeStyle = border;
+          ctx.stroke();
+
+          ctx.textAlign = "center";
+          ctx.textBaseline = "middle";
+
+          if (isMatched || isOpen) {
+            ctx.fillStyle = "#ffffff";
+            ctx.font = `700 ${fontPx}px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif`;
+            ctx.fillText(String(tiles[idx]), x + cellSize / 2, y + cellSize / 2 + 1);
+          } else {
+            const cx = x + cellSize / 2;
+            const cy = y + cellSize / 2;
+            const d = cellSize * 0.14;
+            ctx.strokeStyle = "#475978";
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            ctx.moveTo(cx, cy - d);
+            ctx.lineTo(cx + d, cy);
+            ctx.lineTo(cx, cy + d);
+            ctx.lineTo(cx - d, cy);
+            ctx.closePath();
+            ctx.stroke();
+          }
+        }
+
+        const done = pairsFound === PAIRS;
+        lblStats.textContent = `Pairs: ${pairsFound} / ${PAIRS}  |  Moves: ${moves}`;
+        lblStats.style.color = done ? "#50c878" : "#e6edf3";
+
+        if (done) {
+          lblInfo.textContent = `All 10 pairs matched in ${moves} moves!`;
+          lblInfo.style.color = "#50c878";
+        } else {
+          lblInfo.textContent = "Find all 10 matching number pairs";
+          lblInfo.style.color = "#9fb3c8";
+        }
+      }
+
+      function handleTilePress(clientX, clientY) {
+        const rect = canvas.getBoundingClientRect();
+        if (!rect.width || !rect.height) return;
+
+        const scaleX = boardW / rect.width;
+        const scaleY = boardH / rect.height;
+        const x = (clientX - rect.left) * scaleX;
+        const y = (clientY - rect.top) * scaleY;
+
+        const step = cellSize + GAP;
+        const c = Math.floor((x - GAP) / step);
+        const r = Math.floor((y - GAP) / step);
+
+        if (r < 0 || r >= rows || c < 0 || c >= cols) return;
+        const localX = x - (GAP + c * step);
+        const localY = y - (GAP + r * step);
+        if (localX < 0 || localX > cellSize || localY < 0 || localY > cellSize) return;
+
+        const idx = r * cols + c;
+        if (idx < 0 || idx >= TOTAL_TILES) return;
+        if (matched[idx]) return;
+
+        if (openIndices.length === 2) {
+          clearPendingHide();
+          const wasAlreadyOpen = openIndices.includes(idx);
+          openIndices = [];
+          if (wasAlreadyOpen) {
+            render();
+            return;
+          }
+        }
+
+        if (openIndices.includes(idx)) return;
+
+        openIndices.push(idx);
+
+        if (openIndices.length === 2) {
+          moves++;
+          const [a, b] = openIndices;
+          if (tiles[a] === tiles[b]) {
+            matched[a] = true;
+            matched[b] = true;
+            pairsFound++;
+            openIndices = [];
+          } else {
+            hideTimer = setTimeout(() => {
+              openIndices = [];
+              hideTimer = null;
+              render();
+            }, 750);
+          }
+        }
+
+        render();
+      }
+
+      canvas.addEventListener("pointerdown", (e) => {
+        if (e.button !== undefined && e.button !== 0 && e.pointerType === "mouse") return;
+        lastPointerTime = Date.now();
+        handleTilePress(e.clientX, e.clientY);
+      });
+
+      canvas.addEventListener("click", (e) => {
+        if (Date.now() - lastPointerTime < 350) return;
+        handleTilePress(e.clientX, e.clientY);
+      });
+
+      btnNew.addEventListener("click", newGame);
+
+      function scheduleResize() {
+        if (resizeRaf) cancelAnimationFrame(resizeRaf);
+        resizeRaf = requestAnimationFrame(() => {
+          computeSize();
+          render();
+        });
+      }
+
+      window.addEventListener("resize", scheduleResize);
+      if (window.visualViewport) {
+        window.visualViewport.addEventListener("resize", scheduleResize);
+      }
+
+      computeSize();
+      newGame();
+    })();
+  </script>
+</body>
+</html>
