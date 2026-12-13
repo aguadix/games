@@ -1,0 +1,315 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>Pentagon Flytrap Walk</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 100%;
+      min-height: 100svh;
+      background: #141923;
+      color: #e6edf3;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      overflow-x: hidden;
+      overflow-y: auto;
+      touch-action: manipulation;
+    }
+    body {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: flex-start;
+      padding: max(12px, env(safe-area-inset-top)) 12px max(16px, env(safe-area-inset-bottom));
+      gap: 6px;
+    }
+    .topbar {
+      width: 100%;
+      max-width: 480px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 0.85rem;
+    }
+    .topbar a {
+      color: #9fb3c8;
+      text-decoration: none;
+      padding: 4px 0;
+    }
+    .stats {
+      font-size: 1.15rem;
+      font-weight: 700;
+      text-align: center;
+      line-height: 1.25;
+    }
+    .info {
+      font-size: 0.9rem;
+      color: #9fb3c8;
+      min-height: 1.3em;
+      text-align: center;
+      line-height: 1.25;
+    }
+    canvas {
+      background: #1e2636;
+      border-radius: 6px;
+      display: block;
+      cursor: pointer;
+      flex-shrink: 0;
+      touch-action: none;
+      -webkit-tap-highlight-color: transparent;
+    }
+    .controls {
+      display: flex;
+      gap: 10px;
+      margin-top: 4px;
+      flex-wrap: wrap;
+      justify-content: center;
+      width: 100%;
+      max-width: 480px;
+    }
+    button {
+      border: none;
+      border-radius: 6px;
+      padding: 11px 24px;
+      font-size: 1rem;
+      font-weight: 700;
+      cursor: pointer;
+      color: #ffffff;
+      background: #2e6f40;
+      min-width: 150px;
+    }
+    button:active { opacity: 0.85; }
+    button.done { background: #2b3648; }
+  </style>
+</head>
+<body>
+  <div id="topbar" class="topbar">
+    <a href="../index.html">&larr; Games</a>
+    <span>Pentagon Flytrap Walk</span>
+  </div>
+  <div id="stats" class="stats">Steps: 0  |  Vertex: 0</div>
+  <div id="info" class="info">Heads: +1 CW  |  Tails: -1 CCW  |  Trap: 3</div>
+  <canvas id="board"></canvas>
+  <div id="controls" class="controls">
+    <button id="btnFlip" type="button">Flip Coin</button>
+  </div>
+
+  <script>
+    const VERTICES = 5;
+    const TRAP_VERTEX = 3;
+    const START_VERTEX = 0;
+
+    const topbar = document.getElementById("topbar");
+    const lblStats = document.getElementById("stats");
+    const lblInfo = document.getElementById("info");
+    const canvas = document.getElementById("board");
+    const ctx = canvas.getContext("2d");
+    const controls = document.getElementById("controls");
+    const btnFlip = document.getElementById("btnFlip");
+
+    let boardPx = 320;
+    let steps = 0;
+    let pos = START_VERTEX;
+    let lastFlip = null; // "H" | "T" | null
+    let trapped = false;
+    let resizeRaf = null;
+
+    function cycleDistance(a, b) {
+      const diff = Math.abs((a - b + VERTICES) % VERTICES);
+      return Math.min(diff, VERTICES - diff);
+    }
+
+    function expectedStepsFrom(v) {
+      const d = cycleDistance(v, TRAP_VERTEX);
+      return d * (VERTICES - d);
+    }
+
+    function getViewportSize() {
+      const vv = window.visualViewport;
+      const w = vv && vv.width ? vv.width : (document.documentElement.clientWidth || window.innerWidth || 360);
+      const h = vv && vv.height ? vv.height : (document.documentElement.clientHeight || window.innerHeight || 640);
+      return { w: Math.max(240, w), h: Math.max(320, h) };
+    }
+
+    function computeSize() {
+      const dpr = Math.min(window.devicePixelRatio || 1, 3);
+      const { w, h } = getViewportSize();
+
+      const uiHeight =
+        (topbar ? topbar.offsetHeight : 24) +
+        (lblStats ? lblStats.offsetHeight : 26) +
+        (lblInfo ? lblInfo.offsetHeight : 22) +
+        (controls ? controls.offsetHeight : 46) +
+        54;
+
+      const availW = Math.max(200, Math.min(w - 24, 480));
+      const availH = Math.max(180, h - uiHeight);
+      boardPx = Math.max(180, Math.min(availW, availH, 380));
+
+      canvas.style.width = boardPx + "px";
+      canvas.style.height = boardPx + "px";
+      canvas.width = Math.round(boardPx * dpr);
+      canvas.height = Math.round(boardPx * dpr);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    }
+
+    function getVertexCoords(i) {
+      const cx = boardPx / 2;
+      const cy = boardPx / 2 + 4;
+      const radius = boardPx * 0.33;
+      // Start vertex 0 at top (-90 deg), proceeding clockwise
+      const angle = -Math.PI / 2 + (i * 2 * Math.PI) / VERTICES;
+      return {
+        x: cx + radius * Math.cos(angle),
+        y: cy + radius * Math.sin(angle)
+      };
+    }
+
+    function newWalk() {
+      steps = 0;
+      pos = START_VERTEX;
+      lastFlip = null;
+      trapped = false;
+      btnFlip.textContent = "Flip Coin";
+      btnFlip.classList.remove("done");
+      render();
+    }
+
+    function stepCoin() {
+      if (trapped) {
+        newWalk();
+        return;
+      }
+      const isHeads = Math.random() < 0.5;
+      lastFlip = isHeads ? "H" : "T";
+      pos = (pos + (isHeads ? 1 : VERTICES - 1)) % VERTICES;
+      steps++;
+      if (pos === TRAP_VERTEX) {
+        trapped = true;
+        btnFlip.textContent = "New Walk";
+        btnFlip.classList.add("done");
+      }
+      render();
+    }
+
+    function render() {
+      ctx.clearRect(0, 0, boardPx, boardPx);
+
+      const pts = [];
+      for (let i = 0; i < VERTICES; i++) {
+        pts.push(getVertexCoords(i));
+      }
+
+      // Pentagon edges
+      ctx.strokeStyle = "#586b8a";
+      ctx.lineWidth = Math.max(2.5, boardPx * 0.011);
+      ctx.lineJoin = "round";
+      ctx.beginPath();
+      for (let i = 0; i < VERTICES; i++) {
+        const p = pts[i];
+        if (i === 0) ctx.moveTo(p.x, p.y);
+        else ctx.lineTo(p.x, p.y);
+      }
+      ctx.closePath();
+      ctx.stroke();
+
+      // Center coin readout
+      const cx = boardPx / 2;
+      const cy = boardPx / 2 + 4;
+      const coinR = Math.max(22, boardPx * 0.095);
+      ctx.beginPath();
+      ctx.arc(cx, cy, coinR, 0, Math.PI * 2);
+      ctx.fillStyle = lastFlip === "H" ? "#234e32" : lastFlip === "T" ? "#263854" : "#28354a";
+      ctx.fill();
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = "#475978";
+      ctx.stroke();
+
+      ctx.fillStyle = "#e6edf3";
+      ctx.font = `700 ${Math.max(13, Math.round(coinR * 0.56))}px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif`;
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(lastFlip === "H" ? "H (+1)" : lastFlip === "T" ? "T (-1)" : "COIN", cx, cy);
+
+      // Vertices & markers
+      const nodeR = Math.max(14, boardPx * 0.056);
+      const labelFont = Math.max(12, Math.round(nodeR * 0.72));
+
+      for (let i = 0; i < VERTICES; i++) {
+        const { x, y } = pts[i];
+        const isTrap = i === TRAP_VERTEX;
+        const isWalker = i === pos;
+
+        let fill = "#1e2636";
+        let stroke = "#7e93b5";
+        let textColor = "#e6edf3";
+
+        if (isTrap && isWalker) {
+          fill = "#b91c1c";
+          stroke = "#fca5a5";
+          textColor = "#ffffff";
+        } else if (isTrap) {
+          fill = "#7f1d1d";
+          stroke = "#ef4444";
+          textColor = "#fecaca";
+        } else if (isWalker) {
+          fill = "#2e6f40";
+          stroke = "#86efac";
+          textColor = "#ffffff";
+        }
+
+        ctx.beginPath();
+        ctx.arc(x, y, nodeR, 0, Math.PI * 2);
+        ctx.fillStyle = fill;
+        ctx.fill();
+        ctx.lineWidth = 2.5;
+        ctx.strokeStyle = stroke;
+        ctx.stroke();
+
+        ctx.fillStyle = textColor;
+        ctx.font = `700 ${labelFont}px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif`;
+        ctx.fillText(isTrap ? "T" : String(i), x, y);
+      }
+
+      const expFromStart = expectedStepsFrom(START_VERTEX);
+      lblStats.textContent = `Steps: ${steps}  |  Vertex: ${pos}${trapped ? " (TRAP)" : ""}`;
+      lblStats.style.color = trapped ? "#f87171" : "#e6edf3";
+
+      if (trapped) {
+        const diff = steps - expFromStart;
+        const sign = diff >= 0 ? "+" : "";
+        lblInfo.textContent = `Caught in ${steps} steps (expected ${expFromStart}, ${sign}${diff})`;
+        lblInfo.style.color = "#fca5a5";
+      } else {
+        const remExp = expectedStepsFrom(pos);
+        lblInfo.textContent = `Heads: +1 CW  |  Tails: -1 CCW  |  Expected remaining: ${remExp}`;
+        lblInfo.style.color = "#9fb3c8";
+      }
+    }
+
+    canvas.addEventListener("pointerdown", (e) => {
+      if (e.button !== undefined && e.button !== 0 && e.pointerType === "mouse") return;
+      stepCoin();
+    });
+
+    btnFlip.addEventListener("click", stepCoin);
+
+    function scheduleResize() {
+      if (resizeRaf) cancelAnimationFrame(resizeRaf);
+      resizeRaf = requestAnimationFrame(() => {
+        computeSize();
+        render();
+      });
+    }
+
+    window.addEventListener("resize", scheduleResize);
+    if (window.visualViewport) {
+      window.visualViewport.addEventListener("resize", scheduleResize);
+    }
+
+    computeSize();
+    newWalk();
+  </script>
+</body>
+</html>
