@@ -1,0 +1,260 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no" />
+  <title>5x5 Assignment Problem</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      background: #141923;
+      color: #e6edf3;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      min-height: 100dvh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 12px;
+      touch-action: manipulation;
+    }
+    .stats {
+      font-size: 1.15rem;
+      font-weight: 700;
+      margin-bottom: 4px;
+      text-align: center;
+    }
+    .info {
+      font-size: 0.9rem;
+      color: #9fb3c8;
+      margin-bottom: 10px;
+      min-height: 1.3em;
+      text-align: center;
+    }
+    canvas {
+      background: #1e2636;
+      border-radius: 6px;
+      display: block;
+      cursor: pointer;
+    }
+    .controls {
+      display: flex;
+      gap: 10px;
+      margin-top: 12px;
+      flex-wrap: wrap;
+      justify-content: center;
+    }
+    button {
+      border: none;
+      border-radius: 6px;
+      padding: 10px 16px;
+      font-size: 0.95rem;
+      font-weight: 700;
+      cursor: pointer;
+      color: #ffffff;
+      background: #2b3648;
+    }
+    button:active { opacity: 0.85; }
+    button.primary { background: #2e6f40; }
+  </style>
+</head>
+<body>
+  <div id="stats" class="stats">Selected: 0 / 5  |  Sum: 0</div>
+  <div id="info" class="info">Pick 1 cell per row &amp; column for minimum sum</div>
+  <canvas id="board"></canvas>
+  <div class="controls">
+    <button id="btnClear" type="button">Clear</button>
+    <button id="btnOpt" type="button">Show Optimal</button>
+    <button id="btnNew" type="button" class="primary">New Grid</button>
+  </div>
+
+  <script>
+    const N = 5;
+    const GAP = 5;
+    const canvas = document.getElementById("board");
+    const ctx = canvas.getContext("2d");
+    const lblStats = document.getElementById("stats");
+    const lblInfo = document.getElementById("info");
+    const btnClear = document.getElementById("btnClear");
+    const btnOpt = document.getElementById("btnOpt");
+    const btnNew = document.getElementById("btnNew");
+
+    let matrix = [];
+    let selected = {};   // row -> col
+    let optAssign = {};  // row -> col
+    let optSum = 0;
+    let showOpt = false;
+    let cellSize = 60;
+    let boardPx = 330;
+
+    function computeSize() {
+      const dpr = window.devicePixelRatio || 1;
+      const availW = Math.min(window.innerWidth - 24, 480);
+      cellSize = Math.floor((availW - GAP * (N + 1)) / N);
+      boardPx = GAP + N * (cellSize + GAP);
+
+      canvas.style.width = boardPx + "px";
+      canvas.style.height = boardPx + "px";
+      canvas.width = Math.round(boardPx * dpr);
+      canvas.height = Math.round(boardPx * dpr);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    }
+
+    function permute(arr, start, out) {
+      if (start === arr.length) {
+        out.push(arr.slice());
+        return;
+      }
+      for (let i = start; i < arr.length; i++) {
+        [arr[start], arr[i]] = [arr[i], arr[start]];
+        permute(arr, start + 1, out);
+        [arr[start], arr[i]] = [arr[i], arr[start]];
+      }
+    }
+
+    function solveOptimal() {
+      const perms = [];
+      permute([0, 1, 2, 3, 4], 0, perms);
+      let bestCost = Infinity;
+      let bestPerm = null;
+
+      for (const cols of perms) {
+        let cost = 0;
+        for (let r = 0; r < N; r++) {
+          cost += matrix[r][cols[r]];
+        }
+        if (cost < bestCost) {
+          bestCost = cost;
+          bestPerm = cols;
+        }
+      }
+
+      optSum = bestCost;
+      optAssign = {};
+      for (let r = 0; r < N; r++) {
+        optAssign[r] = bestPerm[r];
+      }
+    }
+
+    function newGame() {
+      matrix = Array.from({ length: N }, () =>
+        Array.from({ length: N }, () => Math.floor(Math.random() * 90) + 10)
+      );
+      selected = {};
+      showOpt = false;
+      btnOpt.textContent = "Show Optimal";
+      solveOptimal();
+      render();
+    }
+
+    function render() {
+      ctx.clearRect(0, 0, boardPx, boardPx);
+      const step = cellSize + GAP;
+      const usedRows = new Set(Object.keys(selected).map(Number));
+      const usedCols = new Set(Object.values(selected));
+      let currentSum = 0;
+      for (const [rStr, c] of Object.entries(selected)) {
+        currentSum += matrix[Number(rStr)][c];
+      }
+      const complete = Object.keys(selected).length === N;
+      const fontPx = Math.max(12, Math.min(22, Math.round(cellSize * 0.30)));
+
+      for (let r = 0; r < N; r++) {
+        for (let c = 0; c < N; c++) {
+          const x1 = GAP + c * step;
+          const y1 = GAP + r * step;
+          const isPicked = selected[r] === c;
+          const isOpt = showOpt && optAssign[r] === c;
+          const isBlocked = (usedRows.has(r) || usedCols.has(c)) && !isPicked;
+
+          let bg = "#28354a";
+          let fg = "#e6edf3";
+          if (isPicked) {
+            bg = complete && currentSum === optSum ? "#2e6f40" : "#2b6cb0";
+            fg = "#ffffff";
+          } else if (isBlocked) {
+            bg = "#1c2433";
+            fg = "#5c6f8c";
+          }
+
+          ctx.fillStyle = bg;
+          ctx.fillRect(x1, y1, cellSize, cellSize);
+
+          if (isOpt) {
+            ctx.strokeStyle = "#eab308";
+            ctx.lineWidth = 3;
+            ctx.strokeRect(x1 + 1.5, y1 + 1.5, cellSize - 3, cellSize - 3);
+          }
+
+          ctx.fillStyle = fg;
+          ctx.font = `700 ${fontPx}px Helvetica, Arial, sans-serif`;
+          ctx.textAlign = "center";
+          ctx.textBaseline = "middle";
+          ctx.fillText(String(matrix[r][c]), x1 + cellSize / 2, y1 + cellSize / 2);
+        }
+      }
+
+      lblStats.textContent = `Selected: ${Object.keys(selected).length} / ${N}  |  Sum: ${currentSum}`;
+      lblStats.style.color = complete && currentSum === optSum ? "#50c878" : "#e6edf3";
+
+      if (complete) {
+        const diff = currentSum - optSum;
+        if (diff === 0) {
+          lblInfo.textContent = `Optimal minimum reached! (${optSum})`;
+          lblInfo.style.color = "#50c878";
+        } else {
+          lblInfo.textContent = `Total: ${currentSum}  |  Optimal: ${optSum} (+${diff})`;
+          lblInfo.style.color = "#eab308";
+        }
+      } else {
+        lblInfo.textContent = showOpt ? `Target minimum: ${optSum}` : "Pick 1 cell per row & column";
+        lblInfo.style.color = "#9fb3c8";
+      }
+    }
+
+    canvas.addEventListener("pointerdown", (e) => {
+      const rect = canvas.getBoundingClientRect();
+      const x = e.clientX - rect.left;
+      const y = e.clientY - rect.top;
+      const step = cellSize + GAP;
+      const c = Math.floor((x - GAP) / step);
+      const r = Math.floor((y - GAP) / step);
+      if (r < 0 || r >= N || c < 0 || c >= N) return;
+      if ((x - GAP) % step >= cellSize || (y - GAP) % step >= cellSize) return;
+
+      if (selected[r] === c) {
+        delete selected[r];
+        render();
+        return;
+      }
+
+      for (const [rowStr, col] of Object.entries(selected)) {
+        if (col === c) delete selected[rowStr];
+      }
+      selected[r] = c;
+      render();
+    });
+
+    btnClear.addEventListener("click", () => {
+      selected = {};
+      render();
+    });
+
+    btnOpt.addEventListener("click", () => {
+      showOpt = !showOpt;
+      btnOpt.textContent = showOpt ? "Hide Optimal" : "Show Optimal";
+      render();
+    });
+
+    btnNew.addEventListener("click", newGame);
+
+    window.addEventListener("resize", () => {
+      computeSize();
+      render();
+    });
+
+    computeSize();
+    newGame();
+  </script>
+</body>
+</html>
