@@ -1,32 +1,235 @@
-const daySlider = document.getElementById("daySlider");
-    const dayOffsetLabel = document.getElementById("dayOffsetLabel");
-    const hourSlider = document.getElementById("hourSlider");
-    const hourOffsetLabel = document.getElementById("hourOffsetLabel");
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Location-Aware Moon Phase Visualizer</title>
+  <style>
+    :root {
+      --bg: #0b0f17;
+      --panel: #131a26;
+      --text: #e6edf7;
+      --muted: #93a4bc;
+      --accent: #7cc4ff;
+      --border: #243044;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      display: grid;
+      place-items: center;
+      min-height: 100vh;
+      padding: 1.5rem;
+    }
+    .app {
+      width: 100%;
+      max-width: 860px;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 1.5rem;
+      display: grid;
+      gap: 1.25rem;
+    }
+    h1 {
+      margin: 0;
+      font-size: 1.35rem;
+      font-weight: 600;
+    }
+    .grid {
+      display: grid;
+      grid-template-columns: minmax(260px, 340px) 1fr;
+      gap: 1.5rem;
+      align-items: center;
+    }
+    @media (max-width: 700px) {
+      .grid { grid-template-columns: 1fr; }
+    }
+    .canvas-wrap {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 0.5rem;
+    }
+    canvas {
+      width: 100%;
+      max-width: 320px;
+      aspect-ratio: 1 / 1;
+      border-radius: 50%;
+      background: #05070c;
+      box-shadow: 0 0 36px rgba(124, 196, 255, 0.08);
+    }
+    .controls {
+      display: grid;
+      gap: 0.9rem;
+    }
+    .row {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 0.75rem;
+    }
+    label {
+      display: flex;
+      flex-direction: column;
+      gap: 0.3rem;
+      font-size: 0.85rem;
+      color: var(--muted);
+    }
+    input, button {
+      font: inherit;
+      padding: 0.5rem 0.65rem;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: #0d131d;
+      color: var(--text);
+    }
+    button {
+      cursor: pointer;
+      background: #1a283d;
+      border-color: #324b6e;
+    }
+    button:hover { background: #223550; }
+    .effective-time {
+      font-size: 0.84rem;
+      color: var(--accent);
+      background: #0d131d;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 0.5rem 0.7rem;
+    }
+    .stats {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 0.6rem;
+      padding-top: 0.4rem;
+      border-top: 1px solid var(--border);
+      font-size: 0.9rem;
+    }
+    .stat span { color: var(--muted); display: block; font-size: 0.78rem; }
+  </style>
+</head>
+<body>
+  <main class="app">
+    <h1>Location-Aware Moon Phase Visualizer</h1>
+    <div class="grid">
+      <div class="canvas-wrap">
+        <canvas id="moonCanvas" width="600" height="600"></canvas>
+        <small id="skyNote" style="color: var(--muted);"></small>
+      </div>
 
-    function update() {
-      const lat = parseFloat(latInput.value) || 0;
-      const lon = parseFloat(lonInput.value) || 0;
-      const baseMs = dtInput.value ? Date.parse(dtInput.value + "Z") : Date.now();
+      <div class="controls">
+        <div class="row">
+          <label>
+            Latitude (°N / -°S)
+            <input type="number" id="latInput" step="0.01" min="-90" max="90" value="37.1773" />
+          </label>
+          <label>
+            Longitude (°E / -°W)
+            <input type="number" id="lonInput" step="0.01" min="-180" max="180" value="-3.5986" />
+          </label>
+        </div>
 
-      const offsetDays = parseInt(daySlider.value, 10) || 0;
-      const offsetHours = parseInt(hourSlider.value, 10) || 0;
+        <div class="row">
+          <label>
+            UTC Date &amp; Time
+            <input type="datetime-local" id="dtInput" />
+          </label>
+          <label style="justify-content: flex-end;">
+            <span>&nbsp;</span>
+            <button type="button" id="geoBtn">Use My Location</button>
+          </label>
+        </div>
 
-      dayOffsetLabel.textContent = offsetDays;
-      hourOffsetLabel.textContent = offsetHours;
+        <label>
+          Day Offset (<span id="dayOffsetLabel">0</span> d)
+          <input type="range" id="daySlider" min="-15" max="15" step="1" value="0" />
+        </label>
 
-      const totalOffsetMs = offsetDays * 86400000 + offsetHours * 3600000;
-      const targetDate = new Date(baseMs + totalOffsetMs);
-      const state = computeMoonState(targetDate, lat, lon);
+        <label>
+          Hour Offset (<span id="hourOffsetLabel">0</span> h)
+          <input type="range" id="hourSlider" min="-12" max="12" step="1" value="0" />
+        </label>
 
-      drawMoon(canvas, state);
-      document.getElementById("phaseName").textContent = getPhaseLabel(state.elong);
-      document.getElementById("illumVal").textContent = `${(state.illum * 100).toFixed(1)}%`;
-      document.getElementById("altAzVal").textContent = `${state.altDeg.toFixed(1)}° / ${state.azDeg.toFixed(1)}°`;
-      document.getElementById("tiltVal").textContent = `${state.tiltDeg.toFixed(1)}°`;
-      document.getElementById("skyNote").textContent =
-        state.altDeg >= 0 ? "Above local horizon (blue ring)" : "Below local horizon (red ring)";
+        <div class="effective-time" id="effectiveTime">Effective UTC: -</div>
+
+        <div class="stats">
+          <div class="stat"><span>Phase</span><strong id="phaseName">-</strong></div>
+          <div class="stat"><span>Illumination</span><strong id="illumVal">-</strong></div>
+          <div class="stat"><span>Altitude / Azimuth</span><strong id="altAzVal">-</strong></div>
+          <div class="stat"><span>Parallactic Tilt</span><strong id="tiltVal">-</strong></div>
+        </div>
+      </div>
+    </div>
+  </main>
+
+  <script>
+    const DEG = Math.PI / 180;
+    const RAD = 180 / Math.PI;
+    const norm360 = (deg) => ((deg % 360) + 360) % 360;
+
+    function toJulianDate(date) {
+      return date.getTime() / 86400000 + 2440587.5;
     }
 
-    [latInput, lonInput, dtInput, daySlider, hourSlider].forEach((el) => {
-      el.addEventListener("input", update);
-    });
+    function computeMoonState(date, latDeg, lonDeg) {
+      const jd = toJulianDate(date);
+      const d = jd - 2451545.0;
+
+      // Sun ecliptic longitude
+      const sunM = norm360(357.5291 + 0.98560028 * d);
+      const sunC =
+        1.9148 * Math.sin(sunM * DEG) +
+        0.0200 * Math.sin(2 * sunM * DEG) +
+        0.0003 * Math.sin(3 * sunM * DEG);
+      const sunLon = norm360(280.4665 + 0.98564736 * d + sunC);
+
+      // Moon mean elements & primary perturbations
+      const moonL = norm360(218.3165 + 13.176396 * d);
+      const moonM = norm360(134.9634 + 13.064993 * d);
+      const sunAnomalyM = norm360(357.5291 + 0.98560028 * d);
+      const moonF = norm360(93.2720 + 13.229350 * d);
+      const elongMean = norm360(moonL - sunLon);
+
+      const moonLon = norm360(
+        moonL +
+        6.2887 * Math.sin(moonM * DEG) +
+        1.2740 * Math.sin((2 * elongMean - moonM) * DEG) +
+        0.6583 * Math.sin(2 * elongMean * DEG) +
+        0.2136 * Math.sin(2 * moonM * DEG) -
+        0.1851 * Math.sin(sunAnomalyM * DEG) -
+        0.1143 * Math.sin(2 * moonF * DEG)
+      );
+
+      const moonLat =
+        5.1282 * Math.sin(moonF * DEG) +
+        0.2806 * Math.sin((moonM + moonF) * DEG) +
+        0.2777 * Math.sin((moonM - moonF) * DEG) +
+        0.1732 * Math.sin((2 * elongMean - moonF) * DEG);
+
+      const elong = norm360(moonLon - sunLon);
+      const illum = (1 - Math.cos(elong * DEG)) / 2;
+      const waxing = elong > 0 && elong < 180;
+
+      // Ecliptic -> Equatorial
+      const obliq = (23.4393 - 3.563e-7 * d) * DEG;
+      const lam = moonLon * DEG;
+      const bet = moonLat * DEG;
+
+      const sinDec = Math.sin(bet) * Math.cos(obliq) + Math.cos(bet) * Math.sin(obliq) * Math.sin(lam);
+      const dec = Math.asin(sinDec);
+      const yEq = Math.sin(lam) * Math.cos(obliq) - Math.tan(bet) * Math.sin(obliq);
+      const xEq = Math.cos(lam);
+      const ra = Math.atan2(yEq, xEq);
+
+      // Sidereal time & hour angle
+      const gmst = norm360(280.46061837 + 360.98564736629 * d) * DEG;
+      const lst = gmst + lonDeg * DEG;
+      let ha = lst - ra;
+      ha = Math.atan2(Math.sin(ha), Math.cos(ha)); // [-pi, pi]
+
+      const lat = latDeg * DEG;
+      const sinAlt = Math.sin(lat) * Math.sin(dec) + Math.cos(lat) * Math.cos(dec) * Math.cos(ha);
+      const alt = Math.asin(Math.max(-1, Math.min(1, sinAlt)));
