@@ -178,7 +178,6 @@
       const jd = toJulianDate(date);
       const d = jd - 2451545.0;
 
-      // Sun ecliptic longitude
       const sunM = norm360(357.5291 + 0.98560028 * d);
       const sunC =
         1.9148 * Math.sin(sunM * DEG) +
@@ -186,7 +185,6 @@
         0.0003 * Math.sin(3 * sunM * DEG);
       const sunLon = norm360(280.4665 + 0.98564736 * d + sunC);
 
-      // Moon mean elements & primary perturbations
       const moonL = norm360(218.3165 + 13.176396 * d);
       const moonM = norm360(134.9634 + 13.064993 * d);
       const sunAnomalyM = norm360(357.5291 + 0.98560028 * d);
@@ -213,23 +211,215 @@
       const illum = (1 - Math.cos(elong * DEG)) / 2;
       const waxing = elong > 0 && elong < 180;
 
-      // Ecliptic -> Equatorial
       const obliq = (23.4393 - 3.563e-7 * d) * DEG;
       const lam = moonLon * DEG;
       const bet = moonLat * DEG;
 
       const sinDec = Math.sin(bet) * Math.cos(obliq) + Math.cos(bet) * Math.sin(obliq) * Math.sin(lam);
-      const dec = Math.asin(sinDec);
+      const dec = Math.asin(Math.max(-1, Math.min(1, sinDec)));
       const yEq = Math.sin(lam) * Math.cos(obliq) - Math.tan(bet) * Math.sin(obliq);
       const xEq = Math.cos(lam);
       const ra = Math.atan2(yEq, xEq);
 
-      // Sidereal time & hour angle
       const gmst = norm360(280.46061837 + 360.98564736629 * d) * DEG;
       const lst = gmst + lonDeg * DEG;
       let ha = lst - ra;
-      ha = Math.atan2(Math.sin(ha), Math.cos(ha)); // [-pi, pi]
+      ha = Math.atan2(Math.sin(ha), Math.cos(ha));
 
       const lat = latDeg * DEG;
       const sinAlt = Math.sin(lat) * Math.sin(dec) + Math.cos(lat) * Math.cos(dec) * Math.cos(ha);
       const alt = Math.asin(Math.max(-1, Math.min(1, sinAlt)));
+
+      const cosAzNum = Math.sin(dec) - Math.sin(lat) * Math.sin(alt);
+      const cosAzDen = Math.cos(lat) * Math.cos(alt);
+      let az = Math.acos(Math.max(-1, Math.min(1, cosAzNum / Math.max(1e-9, cosAzDen))));
+      if (Math.sin(ha) > 0) az = 2 * Math.PI - az;
+
+      const qNum = Math.sin(ha);
+      const qDen = Math.tan(lat) * Math.cos(dec) - Math.sin(dec) * Math.cos(ha);
+      const parallactic = Math.atan2(qNum, qDen);
+
+      // In local canvas space where +X is the bright limb:
+      // waxing has bright limb on +X (0 rad), waning has bright limb on -X (PI rad)
+      const limbBase = waxing ? 0 : Math.PI;
+      const totalRotation = parallactic + limbBase;
+
+      return {
+        elong,
+        illum,
+        waxing,
+        altDeg: alt * RAD,
+        azDeg: az * RAD,
+        tiltDeg: norm360(totalRotation * RAD),
+        totalRotation
+      };
+    }
+
+    function getPhaseLabel(elong) {
+      if (elong < 8 || elong > 352) return "New Moon";
+      if (elong < 82) return "Waxing Crescent";
+      if (elong < 98) return "First Quarter";
+      if (elong < 172) return "Waxing Gibbous";
+      if (elong < 188) return "Full Moon";
+      if (elong < 262) return "Waning Gibbous";
+      if (elong < 278) return "Third Quarter";
+      return "Waning Crescent";
+    }
+
+    const craters = Array.from({ length: 42 }, (_, i) => {
+      const a = i * 2.39996;
+      const r = Math.sqrt((i + 0.5) / 42) * 0.78;
+      return {
+        x: Math.cos(a) * r,
+        y: Math.sin(a) * r,
+        rad: 0.03 + ((i * 17) % 11) * 0.008,
+        shade: (i % 3 === 0) ? 0.08 : -0.07
+      };
+    });
+
+    function drawMoon(canvas, state) {
+      const ctx = canvas.getContext("2d");
+      const w = canvas.width;
+      const h = canvas.height;
+      const cx = w / 2;
+      const cy = h / 2;
+      const R = w * 0.43;
+
+      ctx.clearRect(0, 0, w, h);
+
+      // Horizon indicator ring
+      ctx.save();
+      ctx.strokeStyle = state.altDeg >= 0 ? "rgba(124,196,255,0.32)" : "rgba(255,140,120,0.28)";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(cx, cy, R + 12, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.beginPath();
+      ctx.arc(0, 0, R, 0, Math.PI * 2);
+      ctx.clip();
+
+      // Unlit lunar disk
+      ctx.fillStyle = "#171c26";
+      ctx.fillRect(-R, -R, R * 2, R * 2);
+
+      // Align +X with the bright limb in the observer's sky
+      ctx.rotate(state.totalRotation);
+
+      // Elongation 0 -> New (0 lit), 90 -> Quarter (half lit), 180 -> Full (all lit)
+      // At elongation in [0, 180], cos(elong) goes from +1 (new) -> 0 (quarter) -> -1 (full).
+      // Terminator x-coordinate along +X axis: tx = -cos(elong) * R
+      // For crescent (elong < 90): -cos(elong) > 0, region between outer right arc and ellipse is thin crescent.
+      // For gibbous (elong > 90): -cos(elong) > 0 as well when using tx = cos(elong) * R? Let's check:
+      // Let phaseAngle = elong * DEG.
+      // Right semicircle goes from (0, -R) clockwise to (0, +R) through (+R, 0).
+      // Any point on circle is (R*cos(t), R*sin(t)) for t in [-PI/2, +PI/2].
+      // Terminator curve from (0, +R) back to (0, -R): x_term(t) = cos(phaseAngle) * R * cos(t).
+      // At phaseAngle = 0 (New): cos(0) = 1 -> x_term = R*cos(t) -> zero width between right arc and terminator.
+      // At phaseAngle = PI/2 (Quarter): cos(PI/2) = 0 -> x_term = 0 -> straight line terminator.
+      // At phaseAngle = PI (Full): cos(PI) = -1 -> x_term = -R*cos(t) -> sweeps across full left side to (-R, 0).
+      const phaseAngle = state.elong * DEG;
+      const cosPhase = Math.cos(phaseAngle);
+
+      const grad = ctx.createRadialGradient(-R * 0.15, -R * 0.15, R * 0.1, 0, 0, R * 1.15);
+      grad.addColorStop(0, "#f5f7fc");
+      grad.addColorStop(0.75, "#dce3f0");
+      grad.addColorStop(1, "#b2bccf");
+
+      ctx.save();
+      ctx.beginPath();
+      const steps = 64;
+      // Right limb from -PI/2 to +PI/2
+      for (let i = 0; i <= steps; i++) {
+        const t = -Math.PI / 2 + (Math.PI * i) / steps;
+        const x = R * Math.cos(t);
+        const y = R * Math.sin(t);
+        if (i === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      }
+      // Terminator return path from +PI/2 back to -PI/2
+      for (let i = steps; i >= 0; i--) {
+        const t = -Math.PI / 2 + (Math.PI * i) / steps;
+        const x = cosPhase * R * Math.cos(t);
+        const y = R * Math.sin(t);
+        ctx.lineTo(x, y);
+      }
+      ctx.closePath();
+
+      ctx.fillStyle = grad;
+      ctx.fill();
+
+      ctx.clip();
+      for (const c of craters) {
+        ctx.fillStyle = c.shade > 0
+          ? `rgba(255,255,255,${c.shade})`
+          : `rgba(20,26,38,${-c.shade})`;
+        ctx.beginPath();
+        ctx.arc(c.x * R, c.y * R, c.rad * R, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+      ctx.restore();
+    }
+
+    const latInput = document.getElementById("latInput");
+    const lonInput = document.getElementById("lonInput");
+    const dtInput = document.getElementById("dtInput");
+    const daySlider = document.getElementById("daySlider");
+    const dayOffsetLabel = document.getElementById("dayOffsetLabel");
+    const hourSlider = document.getElementById("hourSlider");
+    const hourOffsetLabel = document.getElementById("hourOffsetLabel");
+    const effectiveTime = document.getElementById("effectiveTime");
+    const geoBtn = document.getElementById("geoBtn");
+    const canvas = document.getElementById("moonCanvas");
+
+    const now = new Date();
+    const pad = (n) => String(n).padStart(2, "0");
+    dtInput.value = `${now.getUTCFullYear()}-${pad(now.getUTCMonth() + 1)}-${pad(now.getUTCDate())}T${pad(now.getUTCHours())}:${pad(now.getUTCMinutes())}`;
+
+    function update() {
+      const lat = parseFloat(latInput.value) || 0;
+      const lon = parseFloat(lonInput.value) || 0;
+      const parsed = dtInput.value ? Date.parse(dtInput.value + "Z") : NaN;
+      const baseMs = Number.isFinite(parsed) ? parsed : Date.now();
+
+      const offsetDays = parseInt(daySlider.value, 10) || 0;
+      const offsetHours = parseInt(hourSlider.value, 10) || 0;
+
+      dayOffsetLabel.textContent = offsetDays;
+      hourOffsetLabel.textContent = offsetHours;
+
+      const totalOffsetMs = offsetDays * 86400000 + offsetHours * 3600000;
+      const targetDate = new Date(baseMs + totalOffsetMs);
+      const state = computeMoonState(targetDate, lat, lon);
+
+      drawMoon(canvas, state);
+      effectiveTime.textContent = `Effective UTC: ${targetDate.toISOString().replace("T", " ").slice(0, 16)}`;
+      document.getElementById("phaseName").textContent = getPhaseLabel(state.elong);
+      document.getElementById("illumVal").textContent = `${(state.illum * 100).toFixed(1)}%`;
+      document.getElementById("altAzVal").textContent = `${state.altDeg.toFixed(1)}° / ${state.azDeg.toFixed(1)}°`;
+      document.getElementById("tiltVal").textContent = `${state.tiltDeg.toFixed(1)}°`;
+      document.getElementById("skyNote").textContent =
+        state.altDeg >= 0 ? "Above local horizon (blue ring)" : "Below local horizon (red ring)";
+    }
+
+    geoBtn.addEventListener("click", () => {
+      if (!navigator.geolocation) return;
+      navigator.geolocation.getCurrentPosition((pos) => {
+        latInput.value = pos.coords.latitude.toFixed(4);
+        lonInput.value = pos.coords.longitude.toFixed(4);
+        update();
+      });
+    });
+
+    [latInput, lonInput, dtInput, daySlider, hourSlider].forEach((el) => {
+      el.addEventListener("input", update);
+    });
+
+    update();
+  </script>
+</body>
+</html>
