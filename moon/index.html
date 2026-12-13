@@ -1,0 +1,383 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Location-Aware Moon Phase Visualizer</title>
+  <style>
+    :root {
+      --bg: #0b0f17;
+      --panel: #131a26;
+      --text: #e6edf7;
+      --muted: #93a4bc;
+      --accent: #7cc4ff;
+      --border: #243044;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      display: grid;
+      place-items: center;
+      min-height: 100vh;
+      padding: 1.5rem;
+    }
+    .app {
+      width: 100%;
+      max-width: 860px;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 1.5rem;
+      display: grid;
+      gap: 1.25rem;
+    }
+    h1 {
+      margin: 0;
+      font-size: 1.35rem;
+      font-weight: 600;
+    }
+    .grid {
+      display: grid;
+      grid-template-columns: minmax(260px, 340px) 1fr;
+      gap: 1.5rem;
+      align-items: center;
+    }
+    @media (max-width: 700px) {
+      .grid { grid-template-columns: 1fr; }
+    }
+    .canvas-wrap {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 0.5rem;
+    }
+    canvas {
+      width: 100%;
+      max-width: 320px;
+      aspect-ratio: 1 / 1;
+      border-radius: 50%;
+      background: #05070c;
+      box-shadow: 0 0 36px rgba(124, 196, 255, 0.08);
+    }
+    .controls {
+      display: grid;
+      gap: 0.9rem;
+    }
+    .row {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 0.75rem;
+    }
+    label {
+      display: flex;
+      flex-direction: column;
+      gap: 0.3rem;
+      font-size: 0.85rem;
+      color: var(--muted);
+    }
+    input, button {
+      font: inherit;
+      padding: 0.5rem 0.65rem;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: #0d131d;
+      color: var(--text);
+    }
+    button {
+      cursor: pointer;
+      background: #1a283d;
+      border-color: #324b6e;
+    }
+    button:hover { background: #223550; }
+    .stats {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 0.6rem;
+      padding-top: 0.4rem;
+      border-top: 1px solid var(--border);
+      font-size: 0.9rem;
+    }
+    .stat span { color: var(--muted); display: block; font-size: 0.78rem; }
+  </style>
+</head>
+<body>
+  <main class="app">
+    <h1>Location-Aware Moon Phase Visualizer</h1>
+    <div class="grid">
+      <div class="canvas-wrap">
+        <canvas id="moonCanvas" width="600" height="600"></canvas>
+        <small id="skyNote" style="color: var(--muted);"></small>
+      </div>
+
+      <div class="controls">
+        <div class="row">
+          <label>
+            Latitude (°N / -°S)
+            <input type="number" id="latInput" step="0.01" min="-90" max="90" value="37.1773" />
+          </label>
+          <label>
+            Longitude (°E / -°W)
+            <input type="number" id="lonInput" step="0.01" min="-180" max="180" value="-3.5986" />
+          </label>
+        </div>
+
+        <div class="row">
+          <label>
+            UTC Date &amp; Time
+            <input type="datetime-local" id="dtInput" />
+          </label>
+          <label style="justify-content: flex-end;">
+            <span>&nbsp;</span>
+            <button type="button" id="geoBtn">Use My Location</button>
+          </label>
+        </div>
+
+        <label>
+          Scrub Days Relative to Selected Time (<span id="offsetLabel">0.0</span> d)
+          <input type="range" id="daySlider" min="-15" max="15" step="0.1" value="0" />
+        </label>
+
+        <div class="stats">
+          <div class="stat"><span>Phase</span><strong id="phaseName">-</strong></div>
+          <div class="stat"><span>Illumination</span><strong id="illumVal">-</strong></div>
+          <div class="stat"><span>Altitude / Azimuth</span><strong id="altAzVal">-</strong></div>
+          <div class="stat"><span>Parallactic Tilt</span><strong id="tiltVal">-</strong></div>
+        </div>
+      </div>
+    </div>
+  </main>
+
+  <script>
+    const DEG = Math.PI / 180;
+    const RAD = 180 / Math.PI;
+    const norm360 = (deg) => ((deg % 360) + 360) % 360;
+
+    function toJulianDate(date) {
+      return date.getTime() / 86400000 + 2440587.5;
+    }
+
+    function computeMoonState(date, latDeg, lonDeg) {
+      const jd = toJulianDate(date);
+      const d = jd - 2451545.0;
+
+      // Sun ecliptic longitude
+      const sunM = norm360(357.5291 + 0.98560028 * d);
+      const sunC =
+        1.9148 * Math.sin(sunM * DEG) +
+        0.0200 * Math.sin(2 * sunM * DEG) +
+        0.0003 * Math.sin(3 * sunM * DEG);
+      const sunLon = norm360(280.4665 + 0.98564736 * d + sunC);
+
+      // Moon mean elements & primary perturbations
+      const moonL = norm360(218.3165 + 13.176396 * d);
+      const moonM = norm360(134.9634 + 13.064993 * d);
+      const sunAnomalyM = norm360(357.5291 + 0.98560028 * d);
+      const moonF = norm360(93.2720 + 13.229350 * d);
+      const elongMean = norm360(moonL - sunLon);
+
+      const moonLon = norm360(
+        moonL +
+        6.2887 * Math.sin(moonM * DEG) +
+        1.2740 * Math.sin((2 * elongMean - moonM) * DEG) +
+        0.6583 * Math.sin(2 * elongMean * DEG) +
+        0.2136 * Math.sin(2 * moonM * DEG) -
+        0.1851 * Math.sin(sunAnomalyM * DEG) -
+        0.1143 * Math.sin(2 * moonF * DEG)
+      );
+
+      const moonLat =
+        5.1282 * Math.sin(moonF * DEG) +
+        0.2806 * Math.sin((moonM + moonF) * DEG) +
+        0.2777 * Math.sin((moonM - moonF) * DEG) +
+        0.1732 * Math.sin((2 * elongMean - moonF) * DEG);
+
+      const elong = norm360(moonLon - sunLon);
+      const illum = (1 - Math.cos(elong * DEG)) / 2;
+      const waxing = elong > 0 && elong < 180;
+
+      // Ecliptic -> Equatorial
+      const obliq = (23.4393 - 3.563e-7 * d) * DEG;
+      const lam = moonLon * DEG;
+      const bet = moonLat * DEG;
+
+      const sinDec = Math.sin(bet) * Math.cos(obliq) + Math.cos(bet) * Math.sin(obliq) * Math.sin(lam);
+      const dec = Math.asin(sinDec);
+      const yEq = Math.sin(lam) * Math.cos(obliq) - Math.tan(bet) * Math.sin(obliq);
+      const xEq = Math.cos(lam);
+      const ra = Math.atan2(yEq, xEq);
+
+      // Sidereal time & hour angle
+      const gmst = norm360(280.46061837 + 360.98564736629 * d) * DEG;
+      const lst = gmst + lonDeg * DEG;
+      let ha = lst - ra;
+      ha = Math.atan2(Math.sin(ha), Math.cos(ha)); // [-pi, pi]
+
+      const lat = latDeg * DEG;
+      const sinAlt = Math.sin(lat) * Math.sin(dec) + Math.cos(lat) * Math.cos(dec) * Math.cos(ha);
+      const alt = Math.asin(Math.max(-1, Math.min(1, sinAlt)));
+
+      const cosAzNum = Math.sin(dec) - Math.sin(lat) * Math.sin(alt);
+      const cosAzDen = Math.cos(lat) * Math.cos(alt);
+      let az = Math.acos(Math.max(-1, Math.min(1, cosAzNum / Math.max(1e-9, cosAzDen))));
+      if (Math.sin(ha) > 0) az = 2 * Math.PI - az;
+
+      // Parallactic angle q
+      const qNum = Math.sin(ha);
+      const qDen = Math.tan(lat) * Math.cos(dec) - Math.sin(dec) * Math.cos(ha);
+      const parallactic = Math.atan2(qNum, qDen);
+
+      // Sun-Moon elongation angle on sky for limb orientation
+      const brightLimbAngle = waxing ? -Math.PI / 2 : Math.PI / 2;
+      const totalRotation = parallactic + brightLimbAngle;
+
+      return {
+        elong,
+        illum,
+        waxing,
+        altDeg: alt * RAD,
+        azDeg: az * RAD,
+        tiltDeg: (totalRotation * RAD) % 360,
+        totalRotation
+      };
+    }
+
+    function getPhaseLabel(elong) {
+      if (elong < 8 || elong > 352) return "New Moon";
+      if (elong < 82) return "Waxing Crescent";
+      if (elong < 98) return "First Quarter";
+      if (elong < 172) return "Waxing Gibbous";
+      if (elong < 188) return "Full Moon";
+      if (elong < 262) return "Waning Gibbous";
+      if (elong < 278) return "Third Quarter";
+      return "Waning Crescent";
+    }
+
+    // Deterministic subtle crater spots for texture
+    const craters = Array.from({ length: 42 }, (_, i) => {
+      const a = i * 2.39996;
+      const r = Math.sqrt((i + 0.5) / 42) * 0.78;
+      return {
+        x: Math.cos(a) * r,
+        y: Math.sin(a) * r,
+        rad: 0.03 + ((i * 17) % 11) * 0.008,
+        shade: (i % 3 === 0) ? 0.08 : -0.07
+      };
+    });
+
+    function drawMoon(canvas, state) {
+      const ctx = canvas.getContext("2d");
+      const w = canvas.width;
+      const h = canvas.height;
+      const cx = w / 2;
+      const cy = h / 2;
+      const R = w * 0.43;
+
+      ctx.clearRect(0, 0, w, h);
+
+      // Subtle horizon/sky ring indicator
+      ctx.save();
+      ctx.strokeStyle = state.altDeg >= 0 ? "rgba(124,196,255,0.28)" : "rgba(255,140,120,0.25)";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(cx, cy, R + 12, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.beginPath();
+      ctx.arc(0, 0, R, 0, Math.PI * 2);
+      ctx.clip();
+
+      // Dark side base
+      ctx.fillStyle = "#171c26";
+      ctx.fillRect(-R, -R, R * 2, R * 2);
+
+      // Rotate to local sky orientation
+      ctx.rotate(state.totalRotation);
+
+      // Lit disk gradient
+      const grad = ctx.createRadialGradient(-R * 0.2, -R * 0.15, R * 0.1, 0, 0, R * 1.1);
+      grad.addColorStop(0, "#f4f6fb");
+      grad.addColorStop(0.75, "#d8dfec");
+      grad.addColorStop(1, "#aeb8cc");
+
+      // Clip to illuminated hemisphere + terminator ellipse
+      // Phase angle alpha = |180 - elong|
+      const phaseAngle = Math.abs(180 - state.elong) * DEG;
+      const terminatorScaleX = Math.cos(phaseAngle);
+
+      ctx.save();
+      ctx.beginPath();
+      // Right half is lit when totalRotation is aligned to waxing (+X)
+      ctx.arc(0, 0, R, -Math.PI / 2, Math.PI / 2, false);
+      ctx.ellipse(0, 0, Math.abs(terminatorScaleX) * R, R, 0, Math.PI / 2, -Math.PI / 2, terminatorScaleX < 0);
+      ctx.closePath();
+      ctx.fillStyle = grad;
+      ctx.fill();
+
+      // Subtle lunar relief over lit region
+      ctx.clip();
+      for (const c of craters) {
+        ctx.fillStyle = c.shade > 0
+          ? `rgba(255,255,255,${c.shade})`
+          : `rgba(20,26,38,${-c.shade})`;
+        ctx.beginPath();
+        ctx.arc(c.x * R, c.y * R, c.rad * R, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+      ctx.restore();
+    }
+
+    const latInput = document.getElementById("latInput");
+    const lonInput = document.getElementById("lonInput");
+    const dtInput = document.getElementById("dtInput");
+    const daySlider = document.getElementById("daySlider");
+    const offsetLabel = document.getElementById("offsetLabel");
+    const geoBtn = document.getElementById("geoBtn");
+    const canvas = document.getElementById("moonCanvas");
+
+    const now = new Date();
+    const pad = (n) => String(n).padStart(2, "0");
+    dtInput.value = `${now.getUTCFullYear()}-${pad(now.getUTCMonth() + 1)}-${pad(now.getUTCDate())}T${pad(now.getUTCHours())}:${pad(now.getUTCMinutes())}`;
+
+    function update() {
+      const lat = parseFloat(latInput.value) || 0;
+      const lon = parseFloat(lonInput.value) || 0;
+      const baseMs = dtInput.value ? Date.parse(dtInput.value + "Z") : Date.now();
+      const offsetDays = parseFloat(daySlider.value) || 0;
+      offsetLabel.textContent = offsetDays.toFixed(1);
+
+      const targetDate = new Date(baseMs + offsetDays * 86400000);
+      const state = computeMoonState(targetDate, lat, lon);
+
+      drawMoon(canvas, state);
+      document.getElementById("phaseName").textContent = getPhaseLabel(state.elong);
+      document.getElementById("illumVal").textContent = `${(state.illum * 100).toFixed(1)}%`;
+      document.getElementById("altAzVal").textContent = `${state.altDeg.toFixed(1)}° / ${state.azDeg.toFixed(1)}°`;
+      document.getElementById("tiltVal").textContent = `${state.tiltDeg.toFixed(1)}°`;
+      document.getElementById("skyNote").textContent =
+        state.altDeg >= 0 ? "Above local horizon (blue ring)" : "Below local horizon (red ring)";
+    }
+
+    geoBtn.addEventListener("click", () => {
+      if (!navigator.geolocation) return;
+      navigator.geolocation.getCurrentPosition((pos) => {
+        latInput.value = pos.coords.latitude.toFixed(4);
+        lonInput.value = pos.coords.longitude.toFixed(4);
+        update();
+      });
+    });
+
+    [latInput, lonInput, dtInput, daySlider].forEach((el) => {
+      el.addEventListener("input", update);
+    });
+
+    update();
+  </script>
+</body>
+</html>
