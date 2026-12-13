@@ -16,54 +16,60 @@
       overflow-x: hidden;
       overflow-y: auto;
       touch-action: manipulation;
+      -webkit-text-size-adjust: 100%;
     }
     body {
       display: flex;
       flex-direction: column;
       align-items: center;
-      padding: max(20px, env(safe-area-inset-top)) 16px max(28px, env(safe-area-inset-bottom));
+      padding: max(18px, env(safe-area-inset-top)) 14px max(24px, env(safe-area-inset-bottom));
     }
     .container {
       width: 100%;
-      max-width: 560px;
+      max-width: 580px;
     }
     header {
       text-align: center;
-      margin-bottom: 22px;
+      margin-bottom: 18px;
     }
     h1 {
-      font-size: 1.6rem;
+      font-size: clamp(1.35rem, 5.5vw, 1.7rem);
       font-weight: 800;
       letter-spacing: -0.02em;
+      line-height: 1.2;
       margin-bottom: 6px;
       color: #e6edf3;
     }
     .subtitle {
-      font-size: 0.92rem;
+      font-size: clamp(0.86rem, 3.6vw, 0.95rem);
       color: #9fb3c8;
-      line-height: 1.4;
+      line-height: 1.35;
     }
     .grid {
       display: grid;
       grid-template-columns: 1fr;
-      gap: 14px;
+      gap: 12px;
     }
-    @media (min-width: 500px) {
+    @media (min-width: 540px) {
       .grid {
         grid-template-columns: repeat(2, 1fr);
+        gap: 14px;
       }
     }
     .card {
       background: #1e2636;
       border: 1px solid #2b3648;
-      border-radius: 10px;
-      padding: 16px;
+      border-radius: 12px;
+      padding: 15px 16px;
+      min-height: 84px;
       text-decoration: none;
       color: inherit;
       display: flex;
       flex-direction: column;
-      gap: 12px;
+      justify-content: space-between;
+      gap: 10px;
       -webkit-tap-highlight-color: transparent;
+      user-select: none;
     }
     .card:hover, .card:focus-visible {
       border-color: #4ea8de;
@@ -71,7 +77,8 @@
       outline: none;
     }
     .card:active {
-      background: #263247;
+      background: #28354b;
+      border-color: #4ea8de;
     }
     .card-top {
       display: flex;
@@ -79,10 +86,16 @@
       justify-content: space-between;
       gap: 10px;
     }
+    .card-left {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      min-width: 0;
+    }
     .icon-box {
-      width: 48px;
-      height: 48px;
-      border-radius: 8px;
+      width: 44px;
+      height: 44px;
+      border-radius: 9px;
       background: #141923;
       border: 1px solid #2b3648;
       display: flex;
@@ -91,7 +104,7 @@
       flex-shrink: 0;
     }
     .badge {
-      font-size: 0.72rem;
+      font-size: 0.7rem;
       font-weight: 700;
       text-transform: uppercase;
       letter-spacing: 0.05em;
@@ -100,6 +113,7 @@
       background: rgba(46, 111, 64, 0.25);
       color: #50c878;
       border: 1px solid rgba(80, 200, 120, 0.35);
+      flex-shrink: 0;
     }
     .badge.soon {
       background: rgba(159, 179, 200, 0.12);
@@ -107,18 +121,19 @@
       border-color: rgba(159, 179, 200, 0.25);
     }
     .card-title {
-      font-size: 1.08rem;
+      font-size: 1.05rem;
       font-weight: 700;
       color: #e6edf3;
-      margin-bottom: 4px;
+      line-height: 1.25;
+      margin-bottom: 3px;
     }
     .card-desc {
-      font-size: 0.88rem;
-      line-height: 1.45;
+      font-size: 0.86rem;
+      line-height: 1.4;
       color: #9fb3c8;
     }
     footer {
-      margin-top: 26px;
+      margin-top: 22px;
       text-align: center;
       font-size: 0.82rem;
       color: #6f86a8;
@@ -126,8 +141,10 @@
     footer a {
       color: #9fb3c8;
       text-decoration: none;
+      display: inline-block;
+      padding: 6px 10px;
     }
-    footer a:hover {
+    footer a:hover, footer a:active {
       text-decoration: underline;
     }
   </style>
@@ -142,80 +159,80 @@
     <main class="grid">
       <a class="card" href="assignment/index.html">
         <div class="card-top">
-          <div class="icon-box" aria-hidden="true">
-            <svg width="28" height="28" viewBox="0 0 28 28" fill="none">
-              <rect x="2" y="2" width="7" height="7" rx="1.5" fill="#2e6f40" />
-              <rect x="10.5" y="2" width="7" height="7" rx="1.5" fill="#2b3648" />
-              <rect x="19" y="2" width="7" height="7" rx="1.5" fill="#2b3648" />
-              <rect x="2" y="10.5" width="7" height="7" rx="1.5" fill="#2b3648" />
-              <rect x="10.5" y="10.5" width="7" height="7" rx="1.5" fill="#2b3648" />
-              <rect x="19" y="10.5" width="7" height="7" rx="1.5" fill="#2e6f40" />
-              <rect x="2" y="19" width="7" height="7" rx="1.5" fill="#2b3648" />
-              <rect x="10.5" y="19" width="7" height="7" rx="1.5" fill="#2e6f40" />
-              <rect x="19" y="19" width="7" height="7" rx="1.5" fill="#2b3648" />
-            </svg>
+          <div class="card-left">
+            <div class="icon-box" aria-hidden="true">
+              <svg width="26" height="26" viewBox="0 0 28 28" fill="none">
+                <rect x="2" y="2" width="7" height="7" rx="1.5" fill="#2e6f40" />
+                <rect x="10.5" y="2" width="7" height="7" rx="1.5" fill="#2b3648" />
+                <rect x="19" y="2" width="7" height="7" rx="1.5" fill="#2b3648" />
+                <rect x="2" y="10.5" width="7" height="7" rx="1.5" fill="#2b3648" />
+                <rect x="10.5" y="10.5" width="7" height="7" rx="1.5" fill="#2b3648" />
+                <rect x="19" y="10.5" width="7" height="7" rx="1.5" fill="#2e6f40" />
+                <rect x="2" y="19" width="7" height="7" rx="1.5" fill="#2b3648" />
+                <rect x="10.5" y="19" width="7" height="7" rx="1.5" fill="#2e6f40" />
+                <rect x="19" y="19" width="7" height="7" rx="1.5" fill="#2b3648" />
+              </svg>
+            </div>
+            <div class="card-title">5&times;5 Assignment</div>
           </div>
           <span class="badge">Live</span>
         </div>
-        <div>
-          <div class="card-title">5&times;5 Assignment</div>
-          <p class="card-desc">Pick one number (10&ndash;99) per row and column to achieve the exact minimum total sum.</p>
-        </div>
+        <p class="card-desc">Pick one number (10&ndash;99) per row and column to reach the exact minimum sum.</p>
       </a>
 
       <a class="card" href="coupon/index.html">
         <div class="card-top">
-          <div class="icon-box" aria-hidden="true">
-            <svg width="28" height="28" viewBox="0 0 28 28" fill="none">
-              <rect x="3" y="3" width="22" height="22" rx="4" fill="#f4f6f9" stroke="#cbd5e1" stroke-width="1.5" />
-              <circle cx="9" cy="9" r="2.1" fill="#141923" />
-              <circle cx="19" cy="9" r="2.1" fill="#141923" />
-              <circle cx="14" cy="14" r="2.1" fill="#141923" />
-              <circle cx="9" cy="19" r="2.1" fill="#141923" />
-              <circle cx="19" cy="19" r="2.1" fill="#141923" />
-            </svg>
+          <div class="card-left">
+            <div class="icon-box" aria-hidden="true">
+              <svg width="26" height="26" viewBox="0 0 28 28" fill="none">
+                <rect x="3" y="3" width="22" height="22" rx="4" fill="#f4f6f9" stroke="#cbd5e1" stroke-width="1.5" />
+                <circle cx="9" cy="9" r="2.1" fill="#141923" />
+                <circle cx="19" cy="9" r="2.1" fill="#141923" />
+                <circle cx="14" cy="14" r="2.1" fill="#141923" />
+                <circle cx="9" cy="19" r="2.1" fill="#141923" />
+                <circle cx="19" cy="19" r="2.1" fill="#141923" />
+              </svg>
+            </div>
+            <div class="card-title">Coupon Collector (d6)</div>
           </div>
           <span class="badge">Live</span>
         </div>
-        <div>
-          <div class="card-title">Coupon Collector (d6)</div>
-          <p class="card-desc">Roll a fair six-sided pip die until all 6 faces appear and compare against the 14.7 expectation.</p>
-        </div>
+        <p class="card-desc">Roll a fair six-sided pip die until all 6 faces appear against the 14.7 average.</p>
       </a>
 
       <a class="card" href="memory/index.html">
         <div class="card-top">
-          <div class="icon-box" aria-hidden="true">
-            <svg width="28" height="28" viewBox="0 0 28 28" fill="none">
-              <rect x="3" y="4" width="9" height="9" rx="2" fill="#2b6cb0" />
-              <rect x="16" y="4" width="9" height="9" rx="2" fill="#28354a" />
-              <rect x="3" y="15" width="9" height="9" rx="2" fill="#28354a" />
-              <rect x="16" y="15" width="9" height="9" rx="2" fill="#2e6f40" />
-            </svg>
+          <div class="card-left">
+            <div class="icon-box" aria-hidden="true">
+              <svg width="26" height="26" viewBox="0 0 28 28" fill="none">
+                <rect x="3" y="4" width="9" height="9" rx="2" fill="#2b6cb0" />
+                <rect x="16" y="4" width="9" height="9" rx="2" fill="#28354a" />
+                <rect x="3" y="15" width="9" height="9" rx="2" fill="#28354a" />
+                <rect x="16" y="15" width="9" height="9" rx="2" fill="#2e6f40" />
+              </svg>
+            </div>
+            <div class="card-title">5&times;4 Memory</div>
           </div>
           <span class="badge">Live</span>
         </div>
-        <div>
-          <div class="card-title">5&times;4 Memory</div>
-          <p class="card-desc">Flip and match 10 hidden pairs on a square-tile grid in as few moves as possible.</p>
-        </div>
+        <p class="card-desc">Flip and match 10 hidden pairs on a 5&times;4 tile grid in as few moves as possible.</p>
       </a>
 
       <a class="card" href="pentagon/index.html">
         <div class="card-top">
-          <div class="icon-box" aria-hidden="true">
-            <svg width="28" height="28" viewBox="0 0 28 28" fill="none">
-              <polygon points="14,3 25,11 21,24 7,24 3,11" stroke="#586b8a" stroke-width="2.4" stroke-linejoin="round" />
-              <circle cx="14" cy="3.5" r="3.2" fill="#4ea832" />
-              <circle cx="21" cy="24" r="3" fill="#e63928" />
-            </svg>
+          <div class="card-left">
+            <div class="icon-box" aria-hidden="true">
+              <svg width="26" height="26" viewBox="0 0 28 28" fill="none">
+                <polygon points="14,3 25,11 21,24 7,24 3,11" stroke="#586b8a" stroke-width="2.4" stroke-linejoin="round" />
+                <circle cx="14" cy="3.5" r="3.2" fill="#4ea832" />
+                <circle cx="21" cy="24" r="3" fill="#e63928" />
+              </svg>
+            </div>
+            <div class="card-title">Pentagon Flytrap Walk</div>
           </div>
           <span class="badge soon">Next</span>
         </div>
-        <div>
-          <div class="card-title">Pentagon Flytrap Walk</div>
-          <p class="card-desc">Flip a coin to step clockwise or counterclockwise around a 5-cycle before hitting the Venus flytrap.</p>
-        </div>
+        <p class="card-desc">Flip a coin to step around a 5-cycle before landing on the Venus flytrap.</p>
       </a>
     </main>
 
