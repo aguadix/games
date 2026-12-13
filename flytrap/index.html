@@ -88,8 +88,8 @@
     <a href="../index.html">&larr; Games</a>
     <span>Pentagon Flytrap Walk</span>
   </div>
-  <div id="stats" class="stats">Steps: 0  |  Vertex: 0</div>
-  <div id="info" class="info">Heads: +1 CW  |  Tails: -1 CCW  |  Trap: 3</div>
+  <div id="stats" class="stats">Steps: 0  |  Vertex: 3</div>
+  <div id="info" class="info">Heads: +1 CW  |  Tails: -1 CCW  |  Trap: 0 (Top)</div>
   <canvas id="board"></canvas>
   <div id="controls" class="controls">
     <button id="btnFlip" type="button">Flip Coin</button>
@@ -97,8 +97,8 @@
 
   <script>
     const VERTICES = 5;
-    const TRAP_VERTEX = 3;
-    const START_VERTEX = 0;
+    const TRAP_VERTEX = 0;  // Top vertex (-90 deg)
+    const START_VERTEX = 3; // Non-trap starting vertex
 
     const topbar = document.getElementById("topbar");
     const lblStats = document.getElementById("stats");
@@ -158,7 +158,7 @@
       const cx = boardPx / 2;
       const cy = boardPx / 2 + 4;
       const radius = boardPx * 0.33;
-      // Start vertex 0 at top (-90 deg), proceeding clockwise
+      // Vertex 0 is at the top (-90 deg), proceeding clockwise
       const angle = -Math.PI / 2 + (i * 2 * Math.PI) / VERTICES;
       return {
         x: cx + radius * Math.cos(angle),
@@ -269,7 +269,7 @@
 
         ctx.fillStyle = textColor;
         ctx.font = `700 ${labelFont}px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif`;
-        ctx.fillText(isTrap ? "T" : String(i), x, y);
+        ctx.fillText(isTrap ? "0" : String(i), x, y);
       }
 
       const expFromStart = expectedStepsFrom(START_VERTEX);
@@ -279,7 +279,7 @@
       if (trapped) {
         const diff = steps - expFromStart;
         const sign = diff >= 0 ? "+" : "";
-        lblInfo.textContent = `Caught in ${steps} steps (expected ${expFromStart}, ${sign}${diff})`;
+        lblInfo.textContent = `Caught at vertex 0 in ${steps} steps (expected ${expFromStart}, ${sign}${diff})`;
         lblInfo.style.color = "#fca5a5";
       } else {
         const remExp = expectedStepsFrom(pos);
