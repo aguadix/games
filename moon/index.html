@@ -244,6 +244,11 @@
     const norm360 = (deg) => ((deg % 360) + 360) % 360;
     const pad2 = (n) => String(n).padStart(2, "0");
 
+    function setText(id, value) {
+      const el = document.getElementById(id);
+      if (el) el.textContent = value;
+    }
+
     function toJulianDate(date) {
       return date.getTime() / 86400000 + 2440587.5;
     }
@@ -519,18 +524,35 @@
         const ageDays = computeLunarAgeDays(state.elong);
         const { riseStr, setStr } = computeDailyRiseSet(now, GRANADA_LAT, GRANADA_LON);
 
-        document.getElementById("currentTime").textContent =
-          `Local: ${formatMadridDateTime(now)}\nUTC: ${formatUtcDateTime(now)}`;
-        document.getElementById("phaseName").textContent = getPhaseLabel(state.elong);
-        document.getElementById("lunarAgeVal").textContent = `~${ageDays.toFixed(1)} days`;
-        document.getElementById("illumVal").textContent = `${(state.illum * 100).toFixed(1)}%`;
-        document.getElementById("altAzVal").textContent = `${state.altDeg.toFixed(1)}° / ${state.azDeg.toFixed(1)}° (${compass})`;
-        document.getElementById("horizonVal").textContent =
-          state.altDeg >= 0 ? "Above (blue ring)" : "Below (red ring)";
-        document.getElementById("tiltVal").textContent = `${state.tiltDeg.toFixed(1)}°`;
-        document.getElementById("riseVal").textContent = riseStr;
-        document.getElementById("setVal").textContent = setStr;
+        setText("currentTime", `Local: ${formatMadridDateTime(now)}\nUTC: ${formatUtcDateTime(now)}`);
+        setText("phaseName", getPhaseLabel(state.elong));
+        setText("lunarAgeVal", `~${ageDays.toFixed(1)} days`);
+        setText("illumVal", `${(state.illum * 100).toFixed(1)}%`);
+        setText("altAzVal", `${state.altDeg.toFixed(1)}° / ${state.azDeg.toFixed(1)}° (${compass})`);
+        setText("horizonVal", state.altDeg >= 0 ? "Above (blue ring)" : "Below (red ring)");
+        setText("tiltVal", `${state.tiltDeg.toFixed(1)}°`);
+        setText("riseVal", riseStr);
+        setText("setVal", setStr);
 
         drawMoon(document.getElementById("moonCanvas"), state);
       } catch (err) {
-        document.getElementById("currentTime").
+        setText("currentTime", `Render error: ${err.message}`);
+        setText("horizonVal", "Render error");
+      }
+    }
+
+    document.querySelectorAll(".help-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const targetId = btn.getAttribute("data-help");
+        const box = document.getElementById(targetId);
+        if (!box) return;
+        const isOpen = box.classList.toggle("open");
+        btn.setAttribute("aria-expanded", String(isOpen));
+      });
+    });
+
+    renderNow();
+    setInterval(renderNow, 60000);
+  </script>
+</body>
+</html>
