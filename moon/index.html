@@ -64,6 +64,9 @@
       flex-direction: column;
       align-items: center;
       gap: 0.5rem;
+      max-width: 280px;
+      width: 100%;
+      justify-self: center;
     }
     canvas {
       width: 100%;
@@ -72,6 +75,15 @@
       border-radius: 50%;
       background: #05070c;
       box-shadow: 0 0 36px rgba(124, 196, 255, 0.08);
+    }
+    .sky-bar {
+      width: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.5rem;
+      font-size: 0.8rem;
+      color: var(--muted);
     }
     .info {
       display: grid;
@@ -122,6 +134,7 @@
       background: #172336;
       color: var(--accent);
       cursor: pointer;
+      flex-shrink: 0;
     }
     .help-btn:hover,
     .help-btn[aria-expanded="true"] {
@@ -151,7 +164,13 @@
     <div class="grid">
       <div class="canvas-wrap">
         <canvas id="moonCanvas" width="600" height="600"></canvas>
-        <small id="skyNote" style="color: var(--muted);"></small>
+        <div class="sky-bar">
+          <span id="skyNote">-</span>
+          <button type="button" class="help-btn" data-help="horizonHelp" aria-expanded="false" aria-label="Help for horizon status">?</button>
+        </div>
+        <div class="help-box" id="horizonHelp">
+          Blue ring means the Moon's computed altitude is 0° or higher (above Granada's theoretical flat horizon). Red ring means altitude is below 0° (below the horizon, so not visible in the sky; hills or mountains like Sierra Nevada can also block low elevations).
+        </div>
       </div>
 
       <div class="info">
@@ -187,7 +206,7 @@
             </div>
             <strong id="altAzVal">-</strong>
             <div class="help-box" id="altAzHelp">
-              Altitude is angle above (&gt; 0°) or below (&lt; 0°) Granada's horizon; azimuth is compass bearing clockwise from North (0° N, 90° E, 180° S, 270° W).
+              Altitude is angle above or below Granada's horizon; azimuth is compass bearing clockwise from North (N 0°, E 90°, S 180°, W 270°) with the matching compass sector in parentheses.
             </div>
           </div>
 
@@ -216,6 +235,12 @@
 
     function toJulianDate(date) {
       return date.getTime() / 86400000 + 2440587.5;
+    }
+
+    function getCompassDirection(azDeg) {
+      const dirs = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"];
+      const idx = Math.round(norm360(azDeg) / 45) % 8;
+      return dirs[idx];
     }
 
     function computeMoonState(date, latDeg, lonDeg) {
@@ -393,13 +418,14 @@
     function renderNow() {
       const now = new Date();
       const state = computeMoonState(now, GRANADA_LAT, GRANADA_LON);
+      const compass = getCompassDirection(state.azDeg);
 
       drawMoon(document.getElementById("moonCanvas"), state);
       document.getElementById("currentTime").textContent =
         `Local: ${now.toLocaleString("es-ES", { timeZone: "Europe/Madrid" })}  ·  UTC: ${now.toISOString().replace("T", " ").slice(0, 16)}`;
       document.getElementById("phaseName").textContent = getPhaseLabel(state.elong);
       document.getElementById("illumVal").textContent = `${(state.illum * 100).toFixed(1)}%`;
-      document.getElementById("altAzVal").textContent = `${state.altDeg.toFixed(1)}° / ${state.azDeg.toFixed(1)}°`;
+      document.getElementById("altAzVal").textContent = `${state.altDeg.toFixed(1)}° / ${state.azDeg.toFixed(1)}° (${compass})`;
       document.getElementById("tiltVal").textContent = `${state.tiltDeg.toFixed(1)}°`;
       document.getElementById("skyNote").textContent =
         state.altDeg >= 0 ? "Above local horizon (blue ring)" : "Below local horizon (red ring)";
