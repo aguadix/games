@@ -124,10 +124,6 @@
       color: var(--muted);
       font-size: 0.76rem;
     }
-    .sub-metric {
-      font-size: 0.8rem;
-      color: var(--accent);
-    }
     .help-btn {
       font: inherit;
       font-size: 0.72rem;
@@ -183,13 +179,23 @@
         <div class="stats">
           <div class="stat">
             <div class="stat-top">
-              <span>Phase &amp; Lunar Age</span>
-              <button type="button" class="help-btn" data-help="phaseHelp" aria-expanded="false" aria-label="Help for Phase and Lunar Age">?</button>
+              <span>Phase</span>
+              <button type="button" class="help-btn" data-help="phaseHelp" aria-expanded="false" aria-label="Help for Phase">?</button>
             </div>
             <strong id="phaseName">-</strong>
-            <div class="sub-metric" id="lunarAgeVal">-</div>
             <div class="help-box" id="phaseHelp">
-              Named stage of the ~29.53-day lunar cycle based on Sun-Moon elongation (0° New, 90° First Quarter, 180° Full, 270° Third Quarter). Lunar age is approximate days since the last New Moon.
+              Named stage of the ~29.53-day lunar cycle based on Sun-Moon elongation (0° New, 90° First Quarter, 180° Full, 270° Third Quarter).
+            </div>
+          </div>
+
+          <div class="stat">
+            <div class="stat-top">
+              <span>Lunar Age</span>
+              <button type="button" class="help-btn" data-help="ageHelp" aria-expanded="false" aria-label="Help for Lunar Age">?</button>
+            </div>
+            <strong id="lunarAgeVal">-</strong>
+            <div class="help-box" id="ageHelp">
+              Approximate days elapsed since the most recent New Moon, estimated from elongation over an average 29.53-day synodic month.
             </div>
           </div>
 
@@ -520,7 +526,7 @@
         document.getElementById("currentTime").textContent =
           `Local: ${now.toLocaleString("es-ES", { timeZone: "Europe/Madrid" })}  ·  UTC: ${now.toISOString().replace("T", " ").slice(0, 16)}`;
         document.getElementById("phaseName").textContent = getPhaseLabel(state.elong);
-        document.getElementById("lunarAgeVal").textContent = `Age: ~${ageDays.toFixed(1)} d`;
+        document.getElementById("lunarAgeVal").textContent = `~${ageDays.toFixed(1)} days`;
         document.getElementById("illumVal").textContent = `${(state.illum * 100).toFixed(1)}%`;
         document.getElementById("altAzVal").textContent = `${state.altDeg.toFixed(1)}° / ${state.azDeg.toFixed(1)}° (${compass})`;
         document.getElementById("tiltVal").textContent = `${state.tiltDeg.toFixed(1)}°`;
