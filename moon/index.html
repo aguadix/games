@@ -112,7 +112,7 @@
       border-radius: 8px;
       padding: 0.65rem 0.75rem;
       display: grid;
-      gap: 0.3rem;
+      gap: 0.25rem;
     }
     .stat.wide {
       grid-column: 1 / -1;
@@ -126,6 +126,10 @@
     .stat span {
       color: var(--muted);
       font-size: 0.76rem;
+    }
+    .sub-metric {
+      font-size: 0.8rem;
+      color: var(--accent);
     }
     .help-btn {
       font: inherit;
@@ -150,7 +154,7 @@
       color: var(--muted);
       border-top: 1px solid var(--border);
       padding-top: 0.4rem;
-      margin-top: 0.1rem;
+      margin-top: 0.15rem;
     }
     .help-box.open {
       display: block;
@@ -182,12 +186,13 @@
         <div class="stats">
           <div class="stat">
             <div class="stat-top">
-              <span>Phase</span>
-              <button type="button" class="help-btn" data-help="phaseHelp" aria-expanded="false" aria-label="Help for Phase">?</button>
+              <span>Phase &amp; Lunar Age</span>
+              <button type="button" class="help-btn" data-help="phaseHelp" aria-expanded="false" aria-label="Help for Phase and Lunar Age">?</button>
             </div>
             <strong id="phaseName">-</strong>
+            <div class="sub-metric" id="lunarAgeVal">-</div>
             <div class="help-box" id="phaseHelp">
-              Named stage of the ~29.53-day lunar cycle based on Sun–Moon elongation (0° New, 90° First Quarter, 180° Full, 270° Third Quarter).
+              Named stage of the ~29.53-day lunar cycle based on Sun-Moon elongation (0° New, 90° First Quarter, 180° Full, 270° Third Quarter). Lunar age is approximate days since the last New Moon.
             </div>
           </div>
 
@@ -242,6 +247,7 @@
   <script>
     const GRANADA_LAT = 37.1773;
     const GRANADA_LON = -3.5986;
+    const SYNODIC_MONTH = 29.530588;
 
     const DEG = Math.PI / 180;
     const RAD = 180 / Math.PI;
@@ -255,6 +261,10 @@
       const dirs = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"];
       const idx = Math.round(norm360(azDeg) / 45) % 8;
       return dirs[idx];
+    }
+
+    function computeLunarAgeDays(elong) {
+      return (norm360(elong) / 360) * SYNODIC_MONTH;
     }
 
     function computeMoonState(date, latDeg, lonDeg) {
@@ -304,220 +314,4 @@
       const xEq = Math.cos(lam);
       const ra = Math.atan2(yEq, xEq);
 
-      const gmst = norm360(280.46061837 + 360.98564736629 * d) * DEG;
-      const lst = gmst + lonDeg * DEG;
-      let ha = lst - ra;
-      ha = Math.atan2(Math.sin(ha), Math.cos(ha));
-
-      const lat = latDeg * DEG;
-      const sinAlt = Math.sin(lat) * Math.sin(dec) + Math.cos(lat) * Math.cos(dec) * Math.cos(ha);
-      const alt = Math.asin(Math.max(-1, Math.min(1, sinAlt)));
-
-      const cosAzNum = Math.sin(dec) - Math.sin(lat) * Math.sin(alt);
-      const cosAzDen = Math.cos(lat) * Math.cos(alt);
-      let az = Math.acos(Math.max(-1, Math.min(1, cosAzNum / Math.max(1e-9, cosAzDen))));
-      if (Math.sin(ha) > 0) az = 2 * Math.PI - az;
-
-      const qNum = Math.sin(ha);
-      const qDen = Math.tan(lat) * Math.cos(dec) - Math.sin(dec) * Math.cos(ha);
-      const parallactic = Math.atan2(qNum, qDen);
-
-      const limbBase = waxing ? 0 : Math.PI;
-      const totalRotation = parallactic + limbBase;
-
-      return {
-        elong,
-        illum,
-        waxing,
-        altDeg: alt * RAD,
-        azDeg: az * RAD,
-        tiltDeg: norm360(totalRotation * RAD),
-        totalRotation
-      };
-    }
-
-    function getMadridMidnightMs(now) {
-      const parts = new Intl.DateTimeFormat("en-CA", {
-        timeZone: "Europe/Madrid",
-        year: "numeric",
-        month: "2-digit",
-        day: "2-digit",
-        hour: "2-digit",
-        minute: "2-digit",
-        second: "2-digit",
-        hour12: false
-      }).formatToParts(now);
-
-      const map = Object.fromEntries(parts.map((p) => [p.type, p.value]));
-      const h = Number(map.hour) % 24;
-      const m = Number(map.minute);
-      const s = Number(map.second);
-      const msIntoDay = (h * 3600 + m * 60 + s) * 1000 + (now.getTime() % 1000);
-      return now.getTime() - msIntoDay;
-    }
-
-    function formatMadridTime(ms) {
-      return new Intl.DateTimeFormat("es-ES", {
-        timeZone: "Europe/Madrid",
-        hour: "2-digit",
-        minute: "2-digit",
-        hour12: false
-      }).format(new Date(ms));
-    }
-
-    function computeDailyRiseSet(now, latDeg, lonDeg) {
-      const HORIZON_ALT = -0.57; // Apparent upper-limb horizon including refraction
-      const startMs = getMadridMidnightMs(now);
-      const stepMs = 10 * 60 * 1000; // 10-minute scan across 24 hours
-      const steps = 144;
-
-      let riseStr = "None today";
-      let setStr = "None today";
-
-      let prevMs = startMs;
-      let prevAlt = computeMoonState(new Date(prevMs), latDeg, lonDeg).altDeg - HORIZON_ALT;
-
-      for (let i = 1; i <= steps; i++) {
-        const currMs = startMs + i * stepMs;
-        const currAlt = computeMoonState(new Date(currMs), latDeg, lonDeg).altDeg - HORIZON_ALT;
-
-        if (prevAlt < 0 && currAlt >= 0 && riseStr === "None today") {
-          const frac = -prevAlt / (currAlt - prevAlt);
-          riseStr = formatMadridTime(prevMs + frac * stepMs);
-        } else if (prevAlt >= 0 && currAlt < 0 && setStr === "None today") {
-          const frac = prevAlt / (prevAlt - currAlt);
-          setStr = formatMadridTime(prevMs + frac * stepMs);
-        }
-
-        prevMs = currMs;
-        prevAlt = currAlt;
-      }
-
-      return { riseStr, setStr };
-    }
-
-    function getPhaseLabel(elong) {
-      if (elong < 8 || elong > 352) return "New Moon";
-      if (elong < 82) return "Waxing Crescent";
-      if (elong < 98) return "First Quarter";
-      if (elong < 172) return "Waxing Gibbous";
-      if (elong < 188) return "Full Moon";
-      if (elong < 262) return "Waning Gibbous";
-      if (elong < 278) return "Third Quarter";
-      return "Waning Crescent";
-    }
-
-    const craters = Array.from({ length: 42 }, (_, i) => {
-      const a = i * 2.39996;
-      const r = Math.sqrt((i + 0.5) / 42) * 0.78;
-      return {
-        x: Math.cos(a) * r,
-        y: Math.sin(a) * r,
-        rad: 0.03 + ((i * 17) % 11) * 0.008,
-        shade: (i % 3 === 0) ? 0.08 : -0.07
-      };
-    });
-
-    function drawMoon(canvas, state) {
-      const ctx = canvas.getContext("2d");
-      const w = canvas.width;
-      const h = canvas.height;
-      const cx = w / 2;
-      const cy = h / 2;
-      const R = w * 0.43;
-
-      ctx.clearRect(0, 0, w, h);
-
-      ctx.save();
-      ctx.strokeStyle = state.altDeg >= 0 ? "rgba(124,196,255,0.32)" : "rgba(255,140,120,0.28)";
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.arc(cx, cy, R + 12, 0, Math.PI * 2);
-      ctx.stroke();
-      ctx.restore();
-
-      ctx.save();
-      ctx.translate(cx, cy);
-      ctx.beginPath();
-      ctx.arc(0, 0, R, 0, Math.PI * 2);
-      ctx.clip();
-
-      ctx.fillStyle = "#171c26";
-      ctx.fillRect(-R, -R, R * 2, R * 2);
-
-      ctx.rotate(state.totalRotation);
-
-      const phaseAngle = state.elong * DEG;
-      const cosPhase = Math.cos(phaseAngle);
-
-      const grad = ctx.createRadialGradient(-R * 0.15, -R * 0.15, R * 0.1, 0, 0, R * 1.15);
-      grad.addColorStop(0, "#f5f7fc");
-      grad.addColorStop(0.75, "#dce3f0");
-      grad.addColorStop(1, "#b2bccf");
-
-      ctx.save();
-      ctx.beginPath();
-      const steps = 64;
-      for (let i = 0; i <= steps; i++) {
-        const t = -Math.PI / 2 + (Math.PI * i) / steps;
-        const x = R * Math.cos(t);
-        const y = R * Math.sin(t);
-        if (i === 0) ctx.moveTo(x, y);
-        else ctx.lineTo(x, y);
-      }
-      for (let i = steps; i >= 0; i--) {
-        const t = -Math.PI / 2 + (Math.PI * i) / steps;
-        const x = cosPhase * R * Math.cos(t);
-        const y = R * Math.sin(t);
-        ctx.lineTo(x, y);
-      }
-      ctx.closePath();
-
-      ctx.fillStyle = grad;
-      ctx.fill();
-
-      ctx.clip();
-      for (const c of craters) {
-        ctx.fillStyle = c.shade > 0
-          ? `rgba(255,255,255,${c.shade})`
-          : `rgba(20,26,38,${-c.shade})`;
-        ctx.beginPath();
-        ctx.arc(c.x * R, c.y * R, c.rad * R, 0, Math.PI * 2);
-        ctx.fill();
-      }
-      ctx.restore();
-      ctx.restore();
-    }
-
-    function renderNow() {
-      const now = new Date();
-      const state = computeMoonState(now, GRANADA_LAT, GRANADA_LON);
-      const compass = getCompassDirection(state.azDeg);
-      const { riseStr, setStr } = computeDailyRiseSet(now, GRANADA_LAT, GRANADA_LON);
-
-      drawMoon(document.getElementById("moonCanvas"), state);
-      document.getElementById("currentTime").textContent =
-        `Local: ${now.toLocaleString("es-ES", { timeZone: "Europe/Madrid" })}  ·  UTC: ${now.toISOString().replace("T", " ").slice(0, 16)}`;
-      document.getElementById("phaseName").textContent = getPhaseLabel(state.elong);
-      document.getElementById("illumVal").textContent = `${(state.illum * 100).toFixed(1)}%`;
-      document.getElementById("altAzVal").textContent = `${state.altDeg.toFixed(1)}° / ${state.azDeg.toFixed(1)}° (${compass})`;
-      document.getElementById("tiltVal").textContent = `${state.tiltDeg.toFixed(1)}°`;
-      document.getElementById("riseSetVal").textContent = `Rise ${riseStr}  ·  Set ${setStr}`;
-      document.getElementById("skyNote").textContent =
-        state.altDeg >= 0 ? "Above local horizon (blue ring)" : "Below local horizon (red ring)";
-    }
-
-    document.querySelectorAll(".help-btn").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        const targetId = btn.getAttribute("data-help");
-        const box = document.getElementById(targetId);
-        const isOpen = box.classList.toggle("open");
-        btn.setAttribute("aria-expanded", String(isOpen));
-      });
-    });
-
-    renderNow();
-    setInterval(renderNow, 60000);
-  </script>
-</body>
-</html>
+      const gmst = norm360(280.46061837 + 360.9856
