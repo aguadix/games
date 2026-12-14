@@ -260,6 +260,7 @@
     const DEG = Math.PI / 180;
     const RAD = 180 / Math.PI;
     const norm360 = (deg) => ((deg % 360) + 360) % 360;
+    const pad2 = (n) => String(n).padStart(2, "0");
 
     function toJulianDate(date) {
       return date.getTime() / 86400000 + 2440587.5;
@@ -354,4 +355,194 @@
       };
     }
 
-    function get
+    function getMadridParts(date) {
+      try {
+        const parts = new Intl.DateTimeFormat("en-CA", {
+          timeZone: "Europe/Madrid",
+          year: "numeric",
+          month: "2-digit",
+          day: "2-digit",
+          hour: "2-digit",
+          minute: "2-digit",
+          second: "2-digit",
+          hour12: false
+        }).formatToParts(date);
+
+        const map = {};
+        for (const p of parts) {
+          map[p.type] = p.value;
+        }
+        const h = Number(map.hour) % 24;
+        const m = Number(map.minute) || 0;
+        const s = Number(map.second) || 0;
+        return {
+          year: map.year || String(date.getUTCFullYear()),
+          month: map.month || pad2(date.getUTCMonth() + 1),
+          day: map.day || pad2(date.getUTCDate()),
+          hour: h,
+          minute: m,
+          second: s
+        };
+      } catch (_) {
+        return {
+          year: String(date.getUTCFullYear()),
+          month: pad2(date.getUTCMonth() + 1),
+          day: pad2(date.getUTCDate()),
+          hour: date.getUTCHours(),
+          minute: date.getUTCMinutes(),
+          second: date.getUTCSeconds()
+        };
+      }
+    }
+
+    function formatUtcDateTime(date) {
+      return `${date.getUTCFullYear()}-${pad2(date.getUTCMonth() + 1)}-${pad2(date.getUTCDate())} ${pad2(date.getUTCHours())}:${pad2(date.getUTCMinutes())}`;
+    }
+
+    function formatMadridDateTime(date) {
+      const p = getMadridParts(date);
+      return `${p.year}-${p.month}-${p.day} ${pad2(p.hour)}:${pad2(p.minute)}`;
+    }
+
+    function formatMadridHmFromMs(ms) {
+      const p = getMadridParts(new Date(ms));
+      return `${pad2(p.hour)}:${pad2(p.minute)}`;
+    }
+
+    function getMadridMidnightMs(now) {
+      const p = getMadridParts(now);
+      const msIntoDay = (p.hour * 3600 + p.minute * 60 + p.second) * 1000 + (now.getTime() % 1000);
+      return now.getTime() - msIntoDay;
+    }
+
+    function computeDailyRiseSet(now, latDeg, lonDeg) {
+      const HORIZON_ALT = -0.57;
+      const startMs = getMadridMidnightMs(now);
+      const stepMs = 10 * 60 * 1000;
+      const steps = 144;
+
+      let riseStr = "None today";
+      let setStr = "None today";
+
+      let prevMs = startMs;
+      let prevAlt = computeMoonState(new Date(prevMs), latDeg, lonDeg).altDeg - HORIZON_ALT;
+
+      for (let i = 1; i <= steps; i++) {
+        const currMs = startMs + i * stepMs;
+        const currAlt = computeMoonState(new Date(currMs), latDeg, lonDeg).altDeg - HORIZON_ALT;
+
+        if (prevAlt < 0 && currAlt >= 0 && riseStr === "None today") {
+          const frac = -prevAlt / (currAlt - prevAlt);
+          riseStr = formatMadridHmFromMs(prevMs + frac * stepMs);
+        } else if (prevAlt >= 0 && currAlt < 0 && setStr === "None today") {
+          const frac = prevAlt / (prevAlt - currAlt);
+          setStr = formatMadridHmFromMs(prevMs + frac * stepMs);
+        }
+
+        prevMs = currMs;
+        prevAlt = currAlt;
+      }
+
+      return { riseStr, setStr };
+    }
+
+    function getPhaseLabel(elong) {
+      if (elong < 8 || elong > 352) return "New Moon";
+      if (elong < 82) return "Waxing Crescent";
+      if (elong < 98) return "First Quarter";
+      if (elong < 172) return "Waxing Gibbous";
+      if (elong < 188) return "Full Moon";
+      if (elong < 262) return "Waning Gibbous";
+      if (elong < 278) return "Third Quarter";
+      return "Waning Crescent";
+    }
+
+    const craters = Array.from({ length: 42 }, (_, i) => {
+      const a = i * 2.39996;
+      const r = Math.sqrt((i + 0.5) / 42) * 0.78;
+      return {
+        x: Math.cos(a) * r,
+        y: Math.sin(a) * r,
+        rad: 0.03 + ((i * 17) % 11) * 0.008,
+        shade: (i % 3 === 0) ? 0.08 : -0.07
+      };
+    });
+
+    function drawMoon(canvas, state) {
+      if (!canvas || !canvas.getContext) return;
+      const ctx = canvas.getContext("2d");
+      const w = canvas.width;
+      const h = canvas.height;
+      const cx = w / 2;
+      const cy = h / 2;
+      const R = w * 0.43;
+
+      ctx.clearRect(0, 0, w, h);
+
+      ctx.save();
+      ctx.strokeStyle = state.altDeg >= 0 ? "rgba(124,196,255,0.32)" : "rgba(255,140,120,0.28)";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(cx, cy, R + 12, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.beginPath();
+      ctx.arc(0, 0, R, 0, Math.PI * 2);
+      ctx.clip();
+
+      ctx.fillStyle = "#171c26";
+      ctx.fillRect(-R, -R, R * 2, R * 2);
+
+      ctx.rotate(state.totalRotation);
+
+      const phaseAngle = state.elong * DEG;
+      const cosPhase = Math.cos(phaseAngle);
+
+      const grad = ctx.createRadialGradient(-R * 0.15, -R * 0.15, R * 0.1, 0, 0, R * 1.15);
+      grad.addColorStop(0, "#f5f7fc");
+      grad.addColorStop(0.75, "#dce3f0");
+      grad.addColorStop(1, "#b2bccf");
+
+      ctx.save();
+      ctx.beginPath();
+      const steps = 64;
+      for (let i = 0; i <= steps; i++) {
+        const t = -Math.PI / 2 + (Math.PI * i) / steps;
+        const x = R * Math.cos(t);
+        const y = R * Math.sin(t);
+        if (i === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      }
+      for (let i = steps; i >= 0; i--) {
+        const t = -Math.PI / 2 + (Math.PI * i) / steps;
+        const x = cosPhase * R * Math.cos(t);
+        const y = R * Math.sin(t);
+        ctx.lineTo(x, y);
+      }
+      ctx.closePath();
+
+      ctx.fillStyle = grad;
+      ctx.fill();
+
+      ctx.clip();
+      for (const c of craters) {
+        ctx.fillStyle = c.shade > 0
+          ? `rgba(255,255,255,${c.shade})`
+          : `rgba(20,26,38,${-c.shade})`;
+        ctx.beginPath();
+        ctx.arc(c.x * R, c.y * R, c.rad * R, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+      ctx.restore();
+    }
+
+    function renderNow() {
+      try {
+        const now = new Date();
+        const state = computeMoonState(now, GRANADA_LAT, GRANADA_LON);
+        const compass = getCompassDirection(state.azDeg);
+        const age
