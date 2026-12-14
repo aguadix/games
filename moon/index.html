@@ -63,7 +63,6 @@
       display: flex;
       flex-direction: column;
       align-items: center;
-      gap: 0.5rem;
       max-width: 280px;
       width: 100%;
       justify-self: center;
@@ -75,15 +74,6 @@
       border-radius: 50%;
       background: #05070c;
       box-shadow: 0 0 36px rgba(124, 196, 255, 0.08);
-    }
-    .sky-bar {
-      width: 100%;
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 0.5rem;
-      font-size: 0.8rem;
-      color: var(--muted);
     }
     .info {
       display: grid;
@@ -164,13 +154,6 @@
     <div class="grid">
       <div class="canvas-wrap">
         <canvas id="moonCanvas" width="600" height="600"></canvas>
-        <div class="sky-bar">
-          <span id="skyNote">-</span>
-          <button type="button" class="help-btn" data-help="horizonHelp" aria-expanded="false" aria-label="Help for canvas ring">?</button>
-        </div>
-        <div class="help-box" id="horizonHelp">
-          Outer ring around the Moon: blue means computed altitude is 0° or higher (above Granada's theoretical flat horizon); red means altitude is below 0° (below the horizon, so not visible in the sky; local hills or Sierra Nevada can also block low angles).
-        </div>
       </div>
 
       <div class="info">
@@ -228,7 +211,7 @@
             </div>
             <strong id="horizonVal">-</strong>
             <div class="help-box" id="horizonRingHelp">
-              Summarizes whether the Moon is currently above (blue ring, altitude 0° or higher) or below (red ring, altitude below 0°) Granada's theoretical flat horizon.
+              Summarizes whether the Moon is currently above (blue ring, altitude 0° or higher) or below (red ring, altitude below 0°) Granada's theoretical flat horizon. Local hills or Sierra Nevada can also block low elevations.
             </div>
           </div>
 
@@ -565,8 +548,6 @@
         document.getElementById("altAzVal").textContent = `${state.altDeg.toFixed(1)}° / ${state.azDeg.toFixed(1)}° (${compass})`;
         document.getElementById("horizonVal").textContent =
           state.altDeg >= 0 ? "Above (blue ring)" : "Below (red ring)";
-        document.getElementById("skyNote").textContent =
-          state.altDeg >= 0 ? "Above local horizon (blue ring)" : "Below local horizon (red ring)";
         document.getElementById("tiltVal").textContent = `${state.tiltDeg.toFixed(1)}°`;
         document.getElementById("riseVal").textContent = riseStr;
         document.getElementById("setVal").textContent = setStr;
