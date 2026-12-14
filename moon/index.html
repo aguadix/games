@@ -63,7 +63,6 @@
       display: flex;
       flex-direction: column;
       align-items: center;
-      gap: 0.5rem;
       max-width: 280px;
       width: 100%;
       justify-self: center;
@@ -75,15 +74,6 @@
       border-radius: 50%;
       background: #05070c;
       box-shadow: 0 0 36px rgba(124, 196, 255, 0.08);
-    }
-    .sky-bar {
-      width: 100%;
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 0.5rem;
-      font-size: 0.8rem;
-      color: var(--muted);
     }
     .info {
       display: grid;
@@ -164,13 +154,6 @@
     <div class="grid">
       <div class="canvas-wrap">
         <canvas id="moonCanvas" width="600" height="600"></canvas>
-        <div class="sky-bar">
-          <span id="skyNote">-</span>
-          <button type="button" class="help-btn" data-help="horizonHelp" aria-expanded="false" aria-label="Help for horizon status">?</button>
-        </div>
-        <div class="help-box" id="horizonHelp">
-          Blue ring means the Moon's computed altitude is 0° or higher (above Granada's theoretical flat horizon). Red ring means altitude is below 0° (below the horizon, so not visible in the sky; hills or mountains like Sierra Nevada can also block low elevations).
-        </div>
       </div>
 
       <div class="info">
@@ -218,6 +201,17 @@
             <strong id="altAzVal">-</strong>
             <div class="help-box" id="altAzHelp">
               Altitude is angle above or below Granada's horizon; azimuth is compass bearing clockwise from North (N 0°, E 90°, S 180°, W 270°) with the matching compass sector in parentheses.
+            </div>
+          </div>
+
+          <div class="stat">
+            <div class="stat-top">
+              <span>Horizon Status</span>
+              <button type="button" class="help-btn" data-help="horizonRingHelp" aria-expanded="false" aria-label="Help for Horizon Status">?</button>
+            </div>
+            <strong id="horizonVal">-</strong>
+            <div class="help-box" id="horizonRingHelp">
+              A blue ring means the Moon's computed altitude is 0° or higher (above Granada's theoretical flat horizon). A red ring means altitude is below 0° (below the horizon, so not visible in the sky; hills or mountains like Sierra Nevada can also block low elevations).
             </div>
           </div>
 
@@ -529,13 +523,13 @@
         document.getElementById("lunarAgeVal").textContent = `~${ageDays.toFixed(1)} days`;
         document.getElementById("illumVal").textContent = `${(state.illum * 100).toFixed(1)}%`;
         document.getElementById("altAzVal").textContent = `${state.altDeg.toFixed(1)}° / ${state.azDeg.toFixed(1)}° (${compass})`;
+        document.getElementById("horizonVal").textContent =
+          state.altDeg >= 0 ? "Above (blue ring)" : "Below (red ring)";
         document.getElementById("tiltVal").textContent = `${state.tiltDeg.toFixed(1)}°`;
         document.getElementById("riseVal").textContent = riseStr;
         document.getElementById("setVal").textContent = setStr;
-        document.getElementById("skyNote").textContent =
-          state.altDeg >= 0 ? "Above local horizon (blue ring)" : "Below local horizon (red ring)";
       } catch (err) {
-        document.getElementById("skyNote").textContent = `Render error: ${err.message}`;
+        document.getElementById("horizonVal").textContent = `Render error: ${err.message}`;
       }
     }
 
