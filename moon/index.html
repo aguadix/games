@@ -26,13 +26,13 @@
     }
     .app {
       width: 100%;
-      max-width: 780px;
+      max-width: 720px;
       background: var(--panel);
       border: 1px solid var(--border);
       border-radius: 14px;
       padding: 1.5rem;
       display: grid;
-      gap: 1.25rem;
+      gap: 1.1rem;
     }
     .header {
       display: flex;
@@ -50,42 +50,26 @@
       color: var(--accent);
       font-size: 0.9rem;
     }
-    .grid {
-      display: grid;
-      grid-template-columns: minmax(240px, 290px) 1fr;
-      gap: 1.5rem;
-      align-items: start;
-    }
-    @media (max-width: 680px) {
-      .grid { grid-template-columns: 1fr; }
-    }
-    .canvas-wrap {
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      max-width: 280px;
-      width: 100%;
-      justify-self: center;
-    }
-    canvas {
-      width: 100%;
-      max-width: 280px;
-      aspect-ratio: 1 / 1;
-      border-radius: 50%;
-      background: #05070c;
-      box-shadow: 0 0 36px rgba(124, 196, 255, 0.08);
-    }
-    .info {
-      display: grid;
-      gap: 0.9rem;
-    }
     .timestamp {
       font-size: 0.88rem;
       color: var(--accent);
       background: #0d131d;
       border: 1px solid var(--border);
       border-radius: 8px;
-      padding: 0.6rem 0.75rem;
+      padding: 0.65rem 0.8rem;
+    }
+    .canvas-wrap {
+      display: flex;
+      justify-content: center;
+      padding: 0.25rem 0;
+    }
+    canvas {
+      width: 100%;
+      max-width: 260px;
+      aspect-ratio: 1 / 1;
+      border-radius: 50%;
+      background: #05070c;
+      box-shadow: 0 0 36px rgba(124, 196, 255, 0.08);
     }
     .stats {
       display: grid;
@@ -151,102 +135,98 @@
       <span class="subtitle">Granada, Spain (37.1773° N, 3.5986° W)</span>
     </div>
 
-    <div class="grid">
-      <div class="canvas-wrap">
-        <canvas id="moonCanvas" width="600" height="600"></canvas>
+    <div class="timestamp" id="currentTime">-</div>
+
+    <div class="canvas-wrap">
+      <canvas id="moonCanvas" width="600" height="600"></canvas>
+    </div>
+
+    <div class="stats">
+      <div class="stat">
+        <div class="stat-top">
+          <span>Phase</span>
+          <button type="button" class="help-btn" data-help="phaseHelp" aria-expanded="false" aria-label="Help for Phase">?</button>
+        </div>
+        <strong id="phaseName">-</strong>
+        <div class="help-box" id="phaseHelp">
+          Named stage of the ~29.53-day lunar cycle based on Sun-Moon elongation (0° New, 90° First Quarter, 180° Full, 270° Third Quarter).
+        </div>
       </div>
 
-      <div class="info">
-        <div class="timestamp" id="currentTime">-</div>
+      <div class="stat">
+        <div class="stat-top">
+          <span>Lunar Age</span>
+          <button type="button" class="help-btn" data-help="ageHelp" aria-expanded="false" aria-label="Help for Lunar Age">?</button>
+        </div>
+        <strong id="lunarAgeVal">-</strong>
+        <div class="help-box" id="ageHelp">
+          Approximate days elapsed since the most recent New Moon, estimated from elongation over an average 29.53-day synodic month.
+        </div>
+      </div>
 
-        <div class="stats">
-          <div class="stat">
-            <div class="stat-top">
-              <span>Phase</span>
-              <button type="button" class="help-btn" data-help="phaseHelp" aria-expanded="false" aria-label="Help for Phase">?</button>
-            </div>
-            <strong id="phaseName">-</strong>
-            <div class="help-box" id="phaseHelp">
-              Named stage of the ~29.53-day lunar cycle based on Sun-Moon elongation (0° New, 90° First Quarter, 180° Full, 270° Third Quarter).
-            </div>
-          </div>
+      <div class="stat">
+        <div class="stat-top">
+          <span>Illumination</span>
+          <button type="button" class="help-btn" data-help="illumHelp" aria-expanded="false" aria-label="Help for Illumination">?</button>
+        </div>
+        <strong id="illumVal">-</strong>
+        <div class="help-box" id="illumHelp">
+          Approximate fraction of the Moon's Earth-facing hemisphere lit by sunlight, computed as (1 - cos(elongation)) / 2.
+        </div>
+      </div>
 
-          <div class="stat">
-            <div class="stat-top">
-              <span>Lunar Age</span>
-              <button type="button" class="help-btn" data-help="ageHelp" aria-expanded="false" aria-label="Help for Lunar Age">?</button>
-            </div>
-            <strong id="lunarAgeVal">-</strong>
-            <div class="help-box" id="ageHelp">
-              Approximate days elapsed since the most recent New Moon, estimated from elongation over an average 29.53-day synodic month.
-            </div>
-          </div>
+      <div class="stat">
+        <div class="stat-top">
+          <span>Altitude / Azimuth</span>
+          <button type="button" class="help-btn" data-help="altAzHelp" aria-expanded="false" aria-label="Help for Altitude and Azimuth">?</button>
+        </div>
+        <strong id="altAzVal">-</strong>
+        <div class="help-box" id="altAzHelp">
+          Altitude is angle above or below Granada's horizon; azimuth is compass bearing clockwise from North (N 0°, E 90°, S 180°, W 270°) with the matching compass sector in parentheses.
+        </div>
+      </div>
 
-          <div class="stat">
-            <div class="stat-top">
-              <span>Illumination</span>
-              <button type="button" class="help-btn" data-help="illumHelp" aria-expanded="false" aria-label="Help for Illumination">?</button>
-            </div>
-            <strong id="illumVal">-</strong>
-            <div class="help-box" id="illumHelp">
-              Approximate fraction of the Moon's Earth-facing hemisphere lit by sunlight, computed as (1 - cos(elongation)) / 2.
-            </div>
-          </div>
+      <div class="stat">
+        <div class="stat-top">
+          <span>Horizon Status</span>
+          <button type="button" class="help-btn" data-help="horizonRingHelp" aria-expanded="false" aria-label="Help for Horizon Status">?</button>
+        </div>
+        <strong id="horizonVal">-</strong>
+        <div class="help-box" id="horizonRingHelp">
+          Summarizes whether the Moon is currently above (blue ring, altitude 0° or higher) or below (red ring, altitude below 0°) Granada's theoretical flat horizon. Local hills or Sierra Nevada can also block low elevations.
+        </div>
+      </div>
 
-          <div class="stat">
-            <div class="stat-top">
-              <span>Altitude / Azimuth</span>
-              <button type="button" class="help-btn" data-help="altAzHelp" aria-expanded="false" aria-label="Help for Altitude and Azimuth">?</button>
-            </div>
-            <strong id="altAzVal">-</strong>
-            <div class="help-box" id="altAzHelp">
-              Altitude is angle above or below Granada's horizon; azimuth is compass bearing clockwise from North (N 0°, E 90°, S 180°, W 270°) with the matching compass sector in parentheses.
-            </div>
-          </div>
+      <div class="stat">
+        <div class="stat-top">
+          <span>Parallactic Tilt</span>
+          <button type="button" class="help-btn" data-help="tiltHelp" aria-expanded="false" aria-label="Help for Parallactic Tilt">?</button>
+        </div>
+        <strong id="tiltVal">-</strong>
+        <div class="help-box" id="tiltHelp">
+          Rotation angle of the bright limb and terminator in Granada's local sky frame, combining parallactic angle with waxing/waning orientation.
+        </div>
+      </div>
 
-          <div class="stat">
-            <div class="stat-top">
-              <span>Horizon Status</span>
-              <button type="button" class="help-btn" data-help="horizonRingHelp" aria-expanded="false" aria-label="Help for Horizon Status">?</button>
-            </div>
-            <strong id="horizonVal">-</strong>
-            <div class="help-box" id="horizonRingHelp">
-              Summarizes whether the Moon is currently above (blue ring, altitude 0° or higher) or below (red ring, altitude below 0°) Granada's theoretical flat horizon. Local hills or Sierra Nevada can also block low elevations.
-            </div>
-          </div>
+      <div class="stat">
+        <div class="stat-top">
+          <span>Moonrise (Today)</span>
+          <button type="button" class="help-btn" data-help="riseHelp" aria-expanded="false" aria-label="Help for Moonrise">?</button>
+        </div>
+        <strong id="riseVal">-</strong>
+        <div class="help-box" id="riseHelp">
+          Approximate Granada local time (Europe/Madrid) today when the Moon's upper limb rises past -0.57° altitude. Shows "None today" if the next rise occurs after midnight.
+        </div>
+      </div>
 
-          <div class="stat">
-            <div class="stat-top">
-              <span>Parallactic Tilt</span>
-              <button type="button" class="help-btn" data-help="tiltHelp" aria-expanded="false" aria-label="Help for Parallactic Tilt">?</button>
-            </div>
-            <strong id="tiltVal">-</strong>
-            <div class="help-box" id="tiltHelp">
-              Rotation angle of the bright limb and terminator in Granada's local sky frame, combining parallactic angle with waxing/waning orientation.
-            </div>
-          </div>
-
-          <div class="stat">
-            <div class="stat-top">
-              <span>Moonrise (Today)</span>
-              <button type="button" class="help-btn" data-help="riseHelp" aria-expanded="false" aria-label="Help for Moonrise">?</button>
-            </div>
-            <strong id="riseVal">-</strong>
-            <div class="help-box" id="riseHelp">
-              Approximate Granada local time (Europe/Madrid) today when the Moon's upper limb rises past -0.57° altitude. Shows "None today" if the next rise occurs after midnight.
-            </div>
-          </div>
-
-          <div class="stat">
-            <div class="stat-top">
-              <span>Moonset (Today)</span>
-              <button type="button" class="help-btn" data-help="setHelp" aria-expanded="false" aria-label="Help for Moonset">?</button>
-            </div>
-            <strong id="setVal">-</strong>
-            <div class="help-box" id="setHelp">
-              Approximate Granada local time (Europe/Madrid) today when the Moon's upper limb drops below -0.57° altitude. Shows "None today" if the next set occurs after midnight.
-            </div>
-          </div>
+      <div class="stat">
+        <div class="stat-top">
+          <span>Moonset (Today)</span>
+          <button type="button" class="help-btn" data-help="setHelp" aria-expanded="false" aria-label="Help for Moonset">?</button>
+        </div>
+        <strong id="setVal">-</strong>
+        <div class="help-box" id="setHelp">
+          Approximate Granada local time (Europe/Madrid) today when the Moon's upper limb drops below -0.57° altitude. Shows "None today" if the next set occurs after midnight.
         </div>
       </div>
     </div>
@@ -355,15 +335,12 @@
       };
     }
 
-    // Last Sunday of `month` (0-indexed) at `01:00 UTC`
     function lastSundayUtcMs(year, month) {
       const lastDayUtc = Date.UTC(year, month + 1, 0, 1, 0, 0, 0);
       const dow = new Date(lastDayUtc).getUTCDay();
       return lastDayUtc - dow * 86400000;
     }
 
-    // Europe/Madrid offset in hours: CEST (+2) from last Sunday of March 01:00 UTC
-    // until last Sunday of October 01:00 UTC; otherwise CET (+1).
     function getMadridOffsetHours(date) {
       const ms = date.getTime();
       const year = date.getUTCFullYear();
@@ -486,90 +463,4 @@
       ctx.clip();
 
       ctx.fillStyle = "#171c26";
-      ctx.fillRect(-R, -R, R * 2, R * 2);
-
-      ctx.rotate(state.totalRotation);
-
-      const phaseAngle = state.elong * DEG;
-      const cosPhase = Math.cos(phaseAngle);
-
-      const grad = ctx.createRadialGradient(-R * 0.15, -R * 0.15, R * 0.1, 0, 0, R * 1.15);
-      grad.addColorStop(0, "#f5f7fc");
-      grad.addColorStop(0.75, "#dce3f0");
-      grad.addColorStop(1, "#b2bccf");
-
-      ctx.save();
-      ctx.beginPath();
-      const steps = 64;
-      for (let i = 0; i <= steps; i++) {
-        const t = -Math.PI / 2 + (Math.PI * i) / steps;
-        const x = R * Math.cos(t);
-        const y = R * Math.sin(t);
-        if (i === 0) ctx.moveTo(x, y);
-        else ctx.lineTo(x, y);
-      }
-      for (let i = steps; i >= 0; i--) {
-        const t = -Math.PI / 2 + (Math.PI * i) / steps;
-        const x = cosPhase * R * Math.cos(t);
-        const y = R * Math.sin(t);
-        ctx.lineTo(x, y);
-      }
-      ctx.closePath();
-
-      ctx.fillStyle = grad;
-      ctx.fill();
-
-      ctx.clip();
-      for (const c of craters) {
-        ctx.fillStyle = c.shade > 0
-          ? `rgba(255,255,255,${c.shade})`
-          : `rgba(20,26,38,${-c.shade})`;
-        ctx.beginPath();
-        ctx.arc(c.x * R, c.y * R, c.rad * R, 0, Math.PI * 2);
-        ctx.fill();
-      }
-      ctx.restore();
-      ctx.restore();
-    }
-
-    function renderNow() {
-      try {
-        const now = new Date();
-        const state = computeMoonState(now, GRANADA_LAT, GRANADA_LON);
-        const compass = getCompassDirection(state.azDeg);
-        const ageDays = computeLunarAgeDays(state.elong);
-        const { riseStr, setStr } = computeDailyRiseSet(now, GRANADA_LAT, GRANADA_LON);
-
-        document.getElementById("currentTime").textContent =
-          `Local: ${formatMadridDateTime(now)}  ·  UTC: ${formatUtcDateTime(now)}`;
-        document.getElementById("phaseName").textContent = getPhaseLabel(state.elong);
-        document.getElementById("lunarAgeVal").textContent = `~${ageDays.toFixed(1)} days`;
-        document.getElementById("illumVal").textContent = `${(state.illum * 100).toFixed(1)}%`;
-        document.getElementById("altAzVal").textContent = `${state.altDeg.toFixed(1)}° / ${state.azDeg.toFixed(1)}° (${compass})`;
-        document.getElementById("horizonVal").textContent =
-          state.altDeg >= 0 ? "Above (blue ring)" : "Below (red ring)";
-        document.getElementById("tiltVal").textContent = `${state.tiltDeg.toFixed(1)}°`;
-        document.getElementById("riseVal").textContent = riseStr;
-        document.getElementById("setVal").textContent = setStr;
-
-        drawMoon(document.getElementById("moonCanvas"), state);
-      } catch (err) {
-        document.getElementById("horizonVal").textContent = `Render error: ${err.message}`;
-      }
-    }
-
-    document.querySelectorAll(".help-btn").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        const targetId = btn.getAttribute("data-help");
-        const box = document.getElementById(targetId);
-        if (!box) return;
-        const isOpen = box.classList.toggle("open");
-        btn.setAttribute("aria-expanded", String(isOpen));
-      });
-    });
-
-    renderNow();
-    setInterval(renderNow, 60000);
-  </script>
-</body>
-</html>
+      ctx.fillRect(-R, -R, R * 2, R * 2
