@@ -3,14 +3,14 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Real Madrid — Match Tracker</title>
+  <title>Real Madrid — Match Center</title>
   <style>
     :root {
       --bg: #f4f6fa;
       --card: #ffffff;
       --navy: #0f2147;
       --gold: #febe10;
-      --gold-dark: #c99200;
+      --gold-dark: #b88200;
       --text: #1a202c;
       --muted: #64748b;
       --border: #e2e8f0;
@@ -19,11 +19,7 @@
       --loss: #ef4444;
     }
 
-    * {
-      box-sizing: border-box;
-      margin: 0;
-      padding: 0;
-    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
 
     body {
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
@@ -34,7 +30,7 @@
     }
 
     .container {
-      max-width: 680px;
+      max-width: 660px;
       margin: 0 auto;
     }
 
@@ -51,8 +47,8 @@
 
     header h1 {
       font-size: 1.5rem;
-      letter-spacing: 0.5px;
-      margin-bottom: 0.25rem;
+      letter-spacing: 0.4px;
+      margin-bottom: 0.2rem;
     }
 
     header p {
@@ -60,7 +56,6 @@
       color: #cbd5e1;
     }
 
-    /* Sport Switcher Tabs */
     .tabs {
       display: grid;
       grid-template-columns: 1fr 1fr;
@@ -90,15 +85,12 @@
     }
 
     .section-title {
-      font-size: 0.85rem;
+      font-size: 0.82rem;
       text-transform: uppercase;
       letter-spacing: 1px;
       color: var(--muted);
       font-weight: 700;
       margin: 1.5rem 0 0.75rem;
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
     }
 
     .card {
@@ -129,12 +121,8 @@
       background: #eef2ff;
       color: var(--navy);
       font-weight: 600;
-      padding: 0.15rem 0.55rem;
+      padding: 0.15rem 0.6rem;
       border-radius: 999px;
-      white-space: nowrap;
-      overflow: hidden;
-      text-overflow: ellipsis;
-      max-width: 60%;
     }
 
     .match-row {
@@ -145,29 +133,12 @@
     }
 
     .team {
-      display: flex;
-      align-items: center;
-      gap: 0.5rem;
       font-weight: 600;
-      font-size: 0.95rem;
+      font-size: 0.96rem;
     }
 
-    .team.home {
-      justify-content: flex-end;
-      text-align: right;
-    }
-
-    .team.away {
-      justify-content: flex-start;
-      text-align: left;
-    }
-
-    .team img {
-      width: 26px;
-      height: 26px;
-      object-fit: contain;
-      flex-shrink: 0;
-    }
+    .team.home { text-align: right; }
+    .team.away { text-align: left; }
 
     .team.is-rm {
       color: var(--navy);
@@ -179,11 +150,10 @@
       color: #fff;
       font-weight: 800;
       font-size: 1.05rem;
-      padding: 0.3rem 0.75rem;
+      padding: 0.3rem 0.8rem;
       border-radius: 8px;
-      min-width: 74px;
+      min-width: 76px;
       text-align: center;
-      letter-spacing: 0.5px;
     }
 
     .score-box.upcoming {
@@ -194,12 +164,13 @@
     }
 
     .badge-result {
-      font-size: 0.72rem;
+      font-size: 0.7rem;
       font-weight: 800;
       padding: 0.15rem 0.45rem;
       border-radius: 6px;
       color: #fff;
       text-transform: uppercase;
+      margin-left: 6px;
     }
 
     .res-W { background: var(--win); }
@@ -244,9 +215,8 @@
     }
 
     @media (max-width: 480px) {
-      .team { font-size: 0.85rem; }
-      .team img { width: 22px; height: 22px; }
-      .score-box { min-width: 64px; font-size: 0.95rem; padding: 0.25rem 0.5rem; }
+      .team { font-size: 0.86rem; }
+      .score-box { min-width: 66px; font-size: 0.95rem; padding: 0.25rem 0.55rem; }
     }
   </style>
 </head>
@@ -267,140 +237,87 @@
     </div>
 
     <main id="app">
-      <div class="status-msg">Loading Real Madrid matches...</div>
+      <div class="status-msg">Loading matches...</div>
     </main>
 
-    <footer>
-      Times automatically adjusted to your local timezone &bull; Data via TheSportsDB
+    <footer id="footer-info">
+      Times shown in your local timezone
     </footer>
   </div>
 
   <script>
-    const TEAMS = {
-      football: {
-        id: "133738",
-        name: "Real Madrid"
-      },
-      basketball: {
-        id: "135092",
-        name: "Real Madrid Baloncesto"
-      }
-    };
-
+    let matchData = null;
     let currentSport = "football";
     let countdownInterval = null;
 
-    function switchSport(sport) {
-      currentSport = sport;
-      document.getElementById("tab-football").classList.toggle("active", sport === "football");
-      document.getElementById("tab-basketball").classList.toggle("active", sport === "basketball");
-      loadMatches(sport);
+    function isRealMadrid(teamName) {
+      return teamName.toLowerCase().includes("real madrid");
     }
 
-    function parseEventDate(ev) {
-      if (ev.strTimestamp) {
-        const ts = ev.strTimestamp.endsWith("Z") ? ev.strTimestamp : ev.strTimestamp + "Z";
-        const d = new Date(ts);
-        if (!isNaN(d)) return d;
-      }
-      if (ev.dateEvent) {
-        const time = ev.strTime || "00:00:00";
-        const d = new Date(`${ev.dateEvent}T${time}Z`);
-        if (!isNaN(d)) return d;
-      }
-      return null;
-    }
-
-    function formatLocalDate(dateObj, fallbackDateStr) {
-      if (!dateObj) return fallbackDateStr || "TBD";
+    function formatLocalDate(isoStr) {
+      const d = new Date(isoStr);
+      if (isNaN(d)) return isoStr;
       return new Intl.DateTimeFormat(undefined, {
         weekday: "short",
         day: "numeric",
         month: "short",
         hour: "2-digit",
         minute: "2-digit"
-      }).format(dateObj);
+      }).format(d);
     }
 
-    function getOutcome(ev, teamId) {
-      const homeScore = parseInt(ev.intHomeScore, 10);
-      const awayScore = parseInt(ev.intAwayScore, 10);
-      if (isNaN(homeScore) || isNaN(awayScore)) return null;
-
-      const isHome = String(ev.idHomeTeam) === String(teamId);
-      const rmScore = isHome ? homeScore : awayScore;
-      const oppScore = isHome ? awayScore : homeScore;
+    function getOutcome(match) {
+      const rmIsHome = isRealMadrid(match.home);
+      const rmScore = rmIsHome ? match.homeScore : match.awayScore;
+      const oppScore = rmIsHome ? match.awayScore : match.homeScore;
 
       if (rmScore > oppScore) return { code: "W", label: "Win" };
       if (rmScore < oppScore) return { code: "L", label: "Loss" };
       return { code: "D", label: "Draw" };
     }
 
-    function badgeImg(url) {
-      if (!url) return "";
-      return `<img src="${url}/tiny" alt="" loading="lazy" onerror="this.style.display='none'">`;
-    }
-
-    function renderPastCard(ev, teamId) {
-      const dateObj = parseEventDate(ev);
-      const dateStr = formatLocalDate(dateObj, ev.dateEvent);
-      const outcome = getOutcome(ev, teamId);
-      const isHomeRM = String(ev.idHomeTeam) === String(teamId);
-
+    function renderPastCard(m) {
+      const outcome = getOutcome(m);
       return `
         <div class="card">
           <div class="meta-row">
-            <span class="league-pill">${ev.strLeague || "Competition"}</span>
+            <span class="league-pill">${m.competition}</span>
             <span>
-              ${dateStr}
-              ${outcome ? `<span class="badge-result res-${outcome.code}" style="margin-left:6px;">${outcome.label}</span>` : ""}
+              ${formatLocalDate(m.date)}
+              <span class="badge-result res-${outcome.code}">${outcome.label}</span>
             </span>
           </div>
           <div class="match-row">
-            <div class="team home ${isHomeRM ? "is-rm" : ""}">
-              <span>${ev.strHomeTeam}</span>
-              ${badgeImg(ev.strHomeTeamBadge)}
-            </div>
-            <div class="score-box">${ev.intHomeScore ?? "-"} : ${ev.intAwayScore ?? "-"}</div>
-            <div class="team away ${!isHomeRM ? "is-rm" : ""}">
-              ${badgeImg(ev.strAwayTeamBadge)}
-              <span>${ev.strAwayTeam}</span>
-            </div>
+            <div class="team home ${isRealMadrid(m.home) ? "is-rm" : ""}">${m.home}</div>
+            <div class="score-box">${m.homeScore} : ${m.awayScore}</div>
+            <div class="team away ${isRealMadrid(m.away) ? "is-rm" : ""}">${m.away}</div>
           </div>
         </div>
       `;
     }
 
-    function renderUpcomingCard(ev, teamId, isFirst) {
-      const dateObj = parseEventDate(ev);
-      const dateStr = formatLocalDate(dateObj, ev.dateEvent);
-      const isHomeRM = String(ev.idHomeTeam) === String(teamId);
-      const timeOnly = dateObj
-        ? new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit" }).format(dateObj)
+    function renderUpcomingCard(m, isFirst) {
+      const d = new Date(m.date);
+      const timeOnly = !isNaN(d)
+        ? new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit" }).format(d)
         : "TBD";
 
       return `
         <div class="card ${isFirst ? "next-highlight" : ""}">
           <div class="meta-row">
-            <span class="league-pill">${ev.strLeague || "Competition"}</span>
-            <span>${dateStr}</span>
+            <span class="league-pill">${m.competition}</span>
+            <span>${formatLocalDate(m.date)}</span>
           </div>
           <div class="match-row">
-            <div class="team home ${isHomeRM ? "is-rm" : ""}">
-              <span>${ev.strHomeTeam}</span>
-              ${badgeImg(ev.strHomeTeamBadge)}
-            </div>
+            <div class="team home ${isRealMadrid(m.home) ? "is-rm" : ""}">${m.home}</div>
             <div class="score-box upcoming">${timeOnly}</div>
-            <div class="team away ${!isHomeRM ? "is-rm" : ""}">
-              ${badgeImg(ev.strAwayTeamBadge)}
-              <span>${ev.strAwayTeam}</span>
-            </div>
+            <div class="team away ${isRealMadrid(m.away) ? "is-rm" : ""}">${m.away}</div>
           </div>
-          ${ev.strVenue ? `<div class="venue">📍 ${ev.strVenue}</div>` : ""}
-          ${isFirst && dateObj ? `
+          ${m.venue ? `<div class="venue">📍 ${m.venue}</div>` : ""}
+          ${isFirst && !isNaN(d) ? `
             <div class="countdown-bar">
               <span>Kickoff countdown</span>
-              <span class="countdown-timer" id="next-countdown" data-target="${dateObj.getTime()}">Calculating...</span>
+              <span class="countdown-timer" id="next-countdown" data-target="${d.getTime()}">Calculating...</span>
             </div>
           ` : ""}
         </div>
@@ -413,8 +330,7 @@
       function update() {
         const el = document.getElementById("next-countdown");
         if (!el) return;
-        const target = Number(el.dataset.target);
-        const diff = target - Date.now();
+        const diff = Number(el.dataset.target) - Date.now();
 
         if (diff <= 0) {
           el.textContent = "Match started / Live";
@@ -438,72 +354,65 @@
       countdownInterval = setInterval(update, 1000);
     }
 
-    async function loadMatches(sport) {
+    function renderSport(sport) {
       const app = document.getElementById("app");
-      const team = TEAMS[sport];
-      const cacheKey = `rm_matches_${sport}`;
-
-      app.innerHTML = `<div class="status-msg">Loading ${team.name} matches...</div>`;
-
-      let lastEvents = [];
-      let nextEvents = [];
-      let usingCache = false;
-
-      try {
-        const [lastRes, nextRes] = await Promise.all([
-          fetch(`https://www.thesportsdb.com/api/v1/json/3/eventslast.php?id=${team.id}`),
-          fetch(`https://www.thesportsdb.com/api/v1/json/3/eventsnext.php?id=${team.id}`)
-        ]);
-
-        if (!lastRes.ok || !nextRes.ok) throw new Error("Network error");
-
-        const lastData = await lastRes.json();
-        const nextData = await nextRes.json();
-
-        lastEvents = (lastData.results || []).slice(0, 2);
-        nextEvents = (nextData.events || []).slice(0, 3);
-
-        localStorage.setItem(cacheKey, JSON.stringify({ lastEvents, nextEvents }));
-      } catch (err) {
-        const cached = localStorage.getItem(cacheKey);
-        if (cached) {
-          const parsed = JSON.parse(cached);
-          lastEvents = parsed.lastEvents || [];
-          nextEvents = parsed.nextEvents || [];
-          usingCache = true;
-        } else {
-          app.innerHTML = `<div class="status-msg">Could not load match data right now. Please try again later.</div>`;
-          return;
-        }
+      if (!matchData || !matchData[sport]) {
+        app.innerHTML = `<div class="status-msg">No data available for ${sport}.</div>`;
+        return;
       }
 
-      if (currentSport !== sport) return;
+      const lastList = (matchData[sport].last || []).slice(0, 2);
+      const nextList = (matchData[sport].next || []).slice(0, 3);
 
-      const lastHtml = lastEvents.length
-        ? lastEvents.map(ev => renderPastCard(ev, team.id)).join("")
-        : `<div class="card status-msg">No recent results found.</div>`;
+      const lastHtml = lastList.length
+        ? lastList.map(renderPastCard).join("")
+        : `<div class="card status-msg">No recent results listed.</div>`;
 
-      const nextHtml = nextEvents.length
-        ? nextEvents.map((ev, idx) => renderUpcomingCard(ev, team.id, idx === 0)).join("")
-        : `<div class="card status-msg">No upcoming fixtures scheduled yet.</div>`;
+      const nextHtml = nextList.length
+        ? nextList.map((m, i) => renderUpcomingCard(m, i === 0)).join("")
+        : `<div class="card status-msg">No upcoming fixtures listed.</div>`;
 
       app.innerHTML = `
-        <div class="section-title">
-          <span>Last 2 Results</span>
-          ${usingCache ? `<span>(Offline cache)</span>` : ""}
-        </div>
+        <div class="section-title">Last 2 Results</div>
         ${lastHtml}
-
-        <div class="section-title">
-          <span>Next 3 Fixtures</span>
-        </div>
+        <div class="section-title">Next 3 Fixtures</div>
         ${nextHtml}
       `;
 
       startCountdown();
     }
 
-    loadMatches("football");
+    function switchSport(sport) {
+      currentSport = sport;
+      document.getElementById("tab-football").classList.toggle("active", sport === "football");
+      document.getElementById("tab-basketball").classList.toggle("active", sport === "basketball");
+      renderSport(sport);
+    }
+
+    async function init() {
+      const app = document.getElementById("app");
+      try {
+        const res = await fetch(`./matches.json?t=${Date.now()}`);
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        matchData = await res.json();
+
+        if (matchData.updated) {
+          document.getElementById("footer-info").textContent =
+            `Last updated: ${formatLocalDate(matchData.updated)} • Local timezone`;
+        }
+
+        renderSport(currentSport);
+      } catch (err) {
+        app.innerHTML = `
+          <div class="status-msg">
+            Could not load <code>matches.json</code> (${err.message}).<br>
+            <small>Note: If testing locally on your PC, open via a local server or upload both files to GitHub Pages.</small>
+          </div>
+        `;
+      }
+    }
+
+    init();
   </script>
 </body>
 </html>
