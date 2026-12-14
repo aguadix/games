@@ -463,4 +463,91 @@
       ctx.clip();
 
       ctx.fillStyle = "#171c26";
-      ctx.fillRect(-R, -R, R * 2, R * 2
+      ctx.fillRect(-R, -R, R * 2, R * 2);
+
+      ctx.rotate(state.totalRotation);
+
+      const phaseAngle = state.elong * DEG;
+      const cosPhase = Math.cos(phaseAngle);
+
+      const grad = ctx.createRadialGradient(-R * 0.15, -R * 0.15, R * 0.1, 0, 0, R * 1.15);
+      grad.addColorStop(0, "#f5f7fc");
+      grad.addColorStop(0.75, "#dce3f0");
+      grad.addColorStop(1, "#b2bccf");
+
+      ctx.save();
+      ctx.beginPath();
+      const steps = 64;
+      for (let i = 0; i <= steps; i++) {
+        const t = -Math.PI / 2 + (Math.PI * i) / steps;
+        const x = R * Math.cos(t);
+        const y = R * Math.sin(t);
+        if (i === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      }
+      for (let i = steps; i >= 0; i--) {
+        const t = -Math.PI / 2 + (Math.PI * i) / steps;
+        const x = cosPhase * R * Math.cos(t);
+        const y = R * Math.sin(t);
+        ctx.lineTo(x, y);
+      }
+      ctx.closePath();
+
+      ctx.fillStyle = grad;
+      ctx.fill();
+
+      ctx.clip();
+      for (const c of craters) {
+        ctx.fillStyle = c.shade > 0
+          ? `rgba(255,255,255,${c.shade})`
+          : `rgba(20,26,38,${-c.shade})`;
+        ctx.beginPath();
+        ctx.arc(c.x * R, c.y * R, c.rad * R, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+      ctx.restore();
+    }
+
+    function renderNow() {
+      try {
+        const now = new Date();
+        const state = computeMoonState(now, GRANADA_LAT, GRANADA_LON);
+        const compass = getCompassDirection(state.azDeg);
+        const ageDays = computeLunarAgeDays(state.elong);
+        const { riseStr, setStr } = computeDailyRiseSet(now, GRANADA_LAT, GRANADA_LON);
+
+        document.getElementById("currentTime").textContent =
+          `Local: ${formatMadridDateTime(now)}  ·  UTC: ${formatUtcDateTime(now)}`;
+        document.getElementById("phaseName").textContent = getPhaseLabel(state.elong);
+        document.getElementById("lunarAgeVal").textContent = `~${ageDays.toFixed(1)} days`;
+        document.getElementById("illumVal").textContent = `${(state.illum * 100).toFixed(1)}%`;
+        document.getElementById("altAzVal").textContent = `${state.altDeg.toFixed(1)}° / ${state.azDeg.toFixed(1)}° (${compass})`;
+        document.getElementById("horizonVal").textContent =
+          state.altDeg >= 0 ? "Above (blue ring)" : "Below (red ring)";
+        document.getElementById("tiltVal").textContent = `${state.tiltDeg.toFixed(1)}°`;
+        document.getElementById("riseVal").textContent = riseStr;
+        document.getElementById("setVal").textContent = setStr;
+
+        drawMoon(document.getElementById("moonCanvas"), state);
+      } catch (err) {
+        document.getElementById("currentTime").textContent = `Render error: ${err.message}`;
+        document.getElementById("horizonVal").textContent = "Render error";
+      }
+    }
+
+    document.querySelectorAll(".help-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const targetId = btn.getAttribute("data-help");
+        const box = document.getElementById(targetId);
+        if (!box) return;
+        const isOpen = box.classList.toggle("open");
+        btn.setAttribute("aria-expanded", String(isOpen));
+      });
+    });
+
+    renderNow();
+    setInterval(renderNow, 60000);
+  </script>
+</body>
+</html>
