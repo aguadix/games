@@ -22,52 +22,50 @@
       display: flex;
       flex-direction: column;
       align-items: center;
-      padding: max(18px, env(safe-area-inset-top)) 14px max(24px, env(safe-area-inset-bottom));
+      padding: max(16px, env(safe-area-inset-top)) 14px max(22px, env(safe-area-inset-bottom));
     }
     .container {
       width: 100%;
-      max-width: 580px;
+      max-width: 600px;
     }
     header {
       text-align: center;
-      margin-bottom: 18px;
+      margin-bottom: 16px;
     }
     h1 {
-      font-size: clamp(1.35rem, 5.5vw, 1.7rem);
+      font-size: clamp(1.3rem, 5vw, 1.65rem);
       font-weight: 800;
       letter-spacing: -0.02em;
       line-height: 1.2;
-      margin-bottom: 6px;
+      margin-bottom: 4px;
       color: #e6edf3;
     }
     .subtitle {
-      font-size: clamp(0.86rem, 3.6vw, 0.95rem);
+      font-size: clamp(0.84rem, 3.4vw, 0.92rem);
       color: #9fb3c8;
       line-height: 1.35;
     }
     .grid {
       display: grid;
       grid-template-columns: 1fr;
-      gap: 12px;
+      gap: 11px;
     }
     @media (min-width: 540px) {
       .grid {
         grid-template-columns: repeat(2, 1fr);
-        gap: 14px;
+        gap: 13px;
       }
     }
     .card {
       background: #1e2636;
       border: 1px solid #2b3648;
-      border-radius: 12px;
-      padding: 15px 16px;
-      min-height: 84px;
+      border-radius: 10px;
+      padding: 14px 15px;
       text-decoration: none;
       color: inherit;
       display: flex;
       flex-direction: column;
-      justify-content: space-between;
-      gap: 10px;
+      gap: 9px;
       -webkit-tap-highlight-color: transparent;
       user-select: none;
     }
@@ -80,22 +78,22 @@
       background: #28354b;
       border-color: #4ea8de;
     }
-    .card-top {
+    .card-head {
       display: flex;
       align-items: center;
       justify-content: space-between;
       gap: 10px;
     }
-    .card-left {
+    .card-title-wrap {
       display: flex;
       align-items: center;
-      gap: 12px;
+      gap: 11px;
       min-width: 0;
     }
     .icon-box {
-      width: 44px;
-      height: 44px;
-      border-radius: 9px;
+      width: 40px;
+      height: 40px;
+      border-radius: 8px;
       background: #141923;
       border: 1px solid #2b3648;
       display: flex;
@@ -103,32 +101,31 @@
       justify-content: center;
       flex-shrink: 0;
     }
+    .card-title {
+      font-size: 1rem;
+      font-weight: 700;
+      color: #e6edf3;
+      line-height: 1.25;
+    }
     .badge {
-      font-size: 0.7rem;
+      font-size: 0.68rem;
       font-weight: 700;
       text-transform: uppercase;
       letter-spacing: 0.05em;
-      padding: 4px 8px;
+      padding: 3px 8px;
       border-radius: 999px;
       background: rgba(46, 111, 64, 0.25);
       color: #50c878;
       border: 1px solid rgba(80, 200, 120, 0.35);
       flex-shrink: 0;
     }
-    .card-title {
-      font-size: 1.05rem;
-      font-weight: 700;
-      color: #e6edf3;
-      line-height: 1.25;
-      margin-bottom: 3px;
-    }
     .card-desc {
-      font-size: 0.86rem;
-      line-height: 1.4;
+      font-size: 0.85rem;
+      line-height: 1.38;
       color: #9fb3c8;
     }
     footer {
-      margin-top: 22px;
+      margin-top: 20px;
       text-align: center;
       font-size: 0.82rem;
       color: #6f86a8;
@@ -148,15 +145,15 @@
   <div class="container">
     <header>
       <h1>Logic &amp; Probability Games</h1>
-      <p class="subtitle">Touch-friendly combinatorial and stochastic puzzles</p>
+      <p class="subtitle">Mobile-friendly combinatorial and stochastic puzzles</p>
     </header>
 
     <main class="grid">
       <a class="card" href="assignment/index.html">
-        <div class="card-top">
-          <div class="card-left">
+        <div class="card-head">
+          <div class="card-title-wrap">
             <div class="icon-box" aria-hidden="true">
-              <svg width="26" height="26" viewBox="0 0 28 28" fill="none">
+              <svg width="24" height="24" viewBox="0 0 28 28" fill="none">
                 <rect x="2" y="2" width="7" height="7" rx="1.5" fill="#2e6f40" />
                 <rect x="10.5" y="2" width="7" height="7" rx="1.5" fill="#2b3648" />
                 <rect x="19" y="2" width="7" height="7" rx="1.5" fill="#2b3648" />
@@ -168,18 +165,18 @@
                 <rect x="19" y="19" width="7" height="7" rx="1.5" fill="#2b3648" />
               </svg>
             </div>
-            <div class="card-title">5&times;5 Assignment</div>
+            <span class="card-title">5&times;5 Assignment</span>
           </div>
           <span class="badge">Live</span>
         </div>
-        <p class="card-desc">Pick one number (10&ndash;99) per row and column to reach the exact minimum sum.</p>
+        <p class="card-desc">Pick one number (10&ndash;99) per row and column for the minimum sum.</p>
       </a>
 
       <a class="card" href="coupon/index.html">
-        <div class="card-top">
-          <div class="card-left">
+        <div class="card-head">
+          <div class="card-title-wrap">
             <div class="icon-box" aria-hidden="true">
-              <svg width="26" height="26" viewBox="0 0 28 28" fill="none">
+              <svg width="24" height="24" viewBox="0 0 28 28" fill="none">
                 <rect x="3" y="3" width="22" height="22" rx="4" fill="#f4f6f9" stroke="#cbd5e1" stroke-width="1.5" />
                 <circle cx="9" cy="9" r="2.1" fill="#141923" />
                 <circle cx="19" cy="9" r="2.1" fill="#141923" />
@@ -188,15 +185,94 @@
                 <circle cx="19" cy="19" r="2.1" fill="#141923" />
               </svg>
             </div>
-            <div class="card-title">Coupon Collector (d6)</div>
+            <span class="card-title">Coupon Collector (d6)</span>
           </div>
           <span class="badge">Live</span>
         </div>
-        <p class="card-desc">Roll a fair six-sided pip die until all 6 faces appear against the 14.7 average.</p>
+        <p class="card-desc">Roll a fair six-sided die until all 6 faces appear (14.7 expected).</p>
       </a>
 
       <a class="card" href="memory/index.html">
-        <div class="card-top">
-          <div class="card-left">
+        <div class="card-head">
+          <div class="card-title-wrap">
             <div class="icon-box" aria-hidden="true">
-              <svg width="26" height="26" viewBox="0 0 28 28
+              <svg width="24" height="24" viewBox="0 0 28 28" fill="none">
+                <rect x="3" y="4" width="9" height="9" rx="2" fill="#2b6cb0" />
+                <rect x="16" y="4" width="9" height="9" rx="2" fill="#28354a" />
+                <rect x="3" y="15" width="9" height="9" rx="2" fill="#28354a" />
+                <rect x="16" y="15" width="9" height="9" rx="2" fill="#2e6f40" />
+              </svg>
+            </div>
+            <span class="card-title">5&times;4 Memory</span>
+          </div>
+          <span class="badge">Live</span>
+        </div>
+        <p class="card-desc">Match all 10 hidden number pairs across 20 tiles in minimal moves.</p>
+      </a>
+
+      <a class="card" href="pentagon/index.html">
+        <div class="card-head">
+          <div class="card-title-wrap">
+            <div class="icon-box" aria-hidden="true">
+              <svg width="24" height="24" viewBox="0 0 28 28" fill="none">
+                <polygon points="14,3 25,11 21,24 7,24 3,11" stroke="#586b8a" stroke-width="2.4" stroke-linejoin="round" />
+                <circle cx="14" cy="3.5" r="3.2" fill="#e63928" />
+                <circle cx="21" cy="24" r="3" fill="#4ea832" />
+              </svg>
+            </div>
+            <span class="card-title">Pentagon Flytrap Walk</span>
+          </div>
+          <span class="badge">Live</span>
+        </div>
+        <p class="card-desc">Flip a coin to step around a 5-cycle before hitting vertex 0.</p>
+      </a>
+
+      <a class="card" href="lightsout/index.html">
+        <div class="card-head">
+          <div class="card-title-wrap">
+            <div class="icon-box" aria-hidden="true">
+              <svg width="24" height="24" viewBox="0 0 28 28" fill="none">
+                <rect x="3" y="3" width="6.5" height="6.5" rx="1.5" fill="#28354a" />
+                <rect x="10.75" y="3" width="6.5" height="6.5" rx="1.5" fill="#eab308" />
+                <rect x="18.5" y="3" width="6.5" height="6.5" rx="1.5" fill="#28354a" />
+                <rect x="3" y="10.75" width="6.5" height="6.5" rx="1.5" fill="#eab308" />
+                <rect x="10.75" y="10.75" width="6.5" height="6.5" rx="1.5" fill="#eab308" />
+                <rect x="18.5" y="10.75" width="6.5" height="6.5" rx="1.5" fill="#eab308" />
+                <rect x="3" y="18.5" width="6.5" height="6.5" rx="1.5" fill="#28354a" />
+                <rect x="10.75" y="18.5" width="6.5" height="6.5" rx="1.5" fill="#eab308" />
+                <rect x="18.5" y="18.5" width="6.5" height="6.5" rx="1.5" fill="#28354a" />
+              </svg>
+            </div>
+            <span class="card-title">3&times;3 Lights Out</span>
+          </div>
+          <span class="badge">Live</span>
+        </div>
+        <p class="card-desc">Toggle orthogonal crosses on a 3&times;3 board until all lights are off.</p>
+      </a>
+
+      <a class="card" href="nosquares/index.html">
+        <div class="card-head">
+          <div class="card-title-wrap">
+            <div class="icon-box" aria-hidden="true">
+              <svg width="24" height="24" viewBox="0 0 28 28" fill="none">
+                <rect x="3" y="3" width="22" height="22" rx="3" stroke="#475978" stroke-width="1.8" />
+                <circle cx="9.5" cy="9.5" r="3" fill="#50c878" />
+                <circle cx="18.5" cy="9.5" r="3" fill="#50c878" />
+                <circle cx="9.5" cy="18.5" r="3" fill="#50c878" />
+                <circle cx="18.5" cy="18.5" r="3" fill="#ef4444" />
+              </svg>
+            </div>
+            <span class="card-title">5&times;5 No Squares</span>
+          </div>
+          <span class="badge">Live</span>
+        </div>
+        <p class="card-desc">Place tokens on a 5&times;5 grid without forming 4 corners of a square.</p>
+      </a>
+    </main>
+
+    <footer>
+      <a href="https://github.com/aguadix/games" target="_blank" rel="noopener">github.com/aguadix/games</a>
+    </footer>
+  </div>
+</body>
+</html>
