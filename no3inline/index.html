@@ -1,0 +1,324 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>6x6 No Three in a Line</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 100%;
+      min-height: 100svh;
+      background: #141923;
+      color: #e6edf3;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      overflow-x: hidden;
+      overflow-y: auto;
+      touch-action: manipulation;
+    }
+    body {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: flex-start;
+      padding: max(12px, env(safe-area-inset-top)) 12px max(16px, env(safe-area-inset-bottom));
+      gap: 6px;
+    }
+    .topbar {
+      width: 100%;
+      max-width: 480px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 0.85rem;
+    }
+    .topbar a {
+      color: #9fb3c8;
+      text-decoration: none;
+      padding: 4px 0;
+    }
+    .stats {
+      font-size: 1.15rem;
+      font-weight: 700;
+      text-align: center;
+      line-height: 1.25;
+    }
+    .info {
+      font-size: 0.9rem;
+      color: #9fb3c8;
+      min-height: 1.3em;
+      text-align: center;
+      line-height: 1.25;
+    }
+    canvas {
+      background: #1e2636;
+      border-radius: 6px;
+      display: block;
+      cursor: pointer;
+      flex-shrink: 0;
+      touch-action: none;
+      -webkit-tap-highlight-color: transparent;
+    }
+    .controls {
+      display: flex;
+      gap: 10px;
+      margin-top: 4px;
+      flex-wrap: wrap;
+      justify-content: center;
+      width: 100%;
+      max-width: 480px;
+    }
+    button {
+      border: none;
+      border-radius: 6px;
+      padding: 10px 24px;
+      font-size: 0.95rem;
+      font-weight: 700;
+      cursor: pointer;
+      color: #ffffff;
+      background: #2b3648;
+      min-width: 140px;
+    }
+    button:active { opacity: 0.85; }
+  </style>
+</head>
+<body>
+  <div id="topbar" class="topbar">
+    <a href="../index.html">&larr; Games</a>
+    <span>6&times;6 No Three in a Line</span>
+  </div>
+  <div id="stats" class="stats">Tokens: 0 / 12</div>
+  <div id="info" class="info">Place 12 tokens with no 3 on any straight line</div>
+  <canvas id="board"></canvas>
+  <div id="controls" class="controls">
+    <button id="btnClear" type="button">Clear</button>
+  </div>
+
+  <script>
+    (function () {
+      const N = 6;
+      const TARGET_TOKENS = 2 * N; // 12 on a 6x6 grid
+      const GAP = 6;
+
+      const topbar = document.getElementById("topbar");
+      const lblStats = document.getElementById("stats");
+      const lblInfo = document.getElementById("info");
+      const canvas = document.getElementById("board");
+      const ctx = canvas ? canvas.getContext("2d") : null;
+      const controls = document.getElementById("controls");
+      const btnClear = document.getElementById("btnClear");
+
+      if (!canvas || !ctx || !lblStats || !lblInfo) return;
+
+      let grid = createEmptyGrid();
+      let cellSize = 52;
+      let boardPx = 354;
+      let resizeRaf = null;
+
+      function createEmptyGrid() {
+        return Array.from({ length: N }, () => Array(N).fill(false));
+      }
+
+      function getViewportSize() {
+        const vv = window.visualViewport;
+        const rawW = vv && typeof vv.width === "number" && vv.width > 0
+          ? vv.width
+          : (document.documentElement.clientWidth || window.innerWidth || 360);
+        const rawH = vv && typeof vv.height === "number" && vv.height > 0
+          ? vv.height
+          : (document.documentElement.clientHeight || window.innerHeight || 640);
+        return { w: Math.max(240, rawW), h: Math.max(320, rawH) };
+      }
+
+      function computeSize() {
+        const dpr = Math.min(Math.max(window.devicePixelRatio || 1, 1), 3);
+        const { w, h } = getViewportSize();
+
+        const uiHeight =
+          (topbar ? topbar.offsetHeight : 24) +
+          lblStats.offsetHeight +
+          lblInfo.offsetHeight +
+          (controls ? controls.offsetHeight : 44) +
+          54;
+
+        const availW = Math.max(200, Math.min(w - 24, 480));
+        const availH = Math.max(180, h - uiHeight);
+        const maxSide = Math.min(availW, availH, 396);
+
+        cellSize = Math.max(32, Math.floor((maxSide - GAP * (N + 1)) / N));
+        boardPx = GAP + N * (cellSize + GAP);
+
+        canvas.style.width = boardPx + "px";
+        canvas.style.height = boardPx + "px";
+        canvas.width = Math.round(boardPx * dpr);
+        canvas.height = Math.round(boardPx * dpr);
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      }
+
+      function getPlacedPoints(g) {
+        const pts = [];
+        for (let r = 0; r < N; r++) {
+          for (let c = 0; c < N; c++) {
+            if (g[r][c]) pts.push({ r, c });
+          }
+        }
+        return pts;
+      }
+
+      function getCollinearConflicts(g) {
+        const pts = getPlacedPoints(g);
+        const conflictCells = new Set();
+        const lineSegments = [];
+        const m = pts.length;
+
+        for (let i = 0; i < m - 2; i++) {
+          for (let j = i + 1; j < m - 1; j++) {
+            for (let k = j + 1; k < m; k++) {
+              const p1 = pts[i];
+              const p2 = pts[j];
+              const p3 = pts[k];
+              const cross = (p2.r - p1.r) * (p3.c - p1.c) - (p2.c - p1.c) * (p3.r - p1.r);
+              if (cross === 0) {
+                conflictCells.add(p1.r + "," + p1.c);
+                conflictCells.add(p2.r + "," + p2.c);
+                conflictCells.add(p3.r + "," + p3.c);
+                lineSegments.push([p1, p3]);
+              }
+            }
+          }
+        }
+
+        return { conflictCells, lineSegments };
+      }
+
+      function clearGrid() {
+        grid = createEmptyGrid();
+        render();
+      }
+
+      function cellCenter(r, c) {
+        const step = cellSize + GAP;
+        return {
+          x: GAP + c * step + cellSize / 2,
+          y: GAP + r * step + cellSize / 2
+        };
+      }
+
+      function render() {
+        ctx.clearRect(0, 0, boardPx, boardPx);
+        const step = cellSize + GAP;
+        const pts = getPlacedPoints(grid);
+        const tokens = pts.length;
+        const { conflictCells, lineSegments } = getCollinearConflicts(grid);
+        const hasConflict = conflictCells.size > 0;
+        const solved = !hasConflict && tokens === TARGET_TOKENS;
+        const radius = Math.max(7, cellSize * 0.25);
+
+        for (let r = 0; r < N; r++) {
+          for (let c = 0; c < N; c++) {
+            const x = GAP + c * step;
+            const y = GAP + r * step;
+            const inConflict = conflictCells.has(r + "," + c);
+
+            ctx.fillStyle = inConflict ? "#3b1d24" : "#28354a";
+            ctx.fillRect(x, y, cellSize, cellSize);
+
+            if (inConflict) {
+              ctx.strokeStyle = "#ef4444";
+              ctx.lineWidth = 2;
+              ctx.strokeRect(x + 1, y + 1, cellSize - 2, cellSize - 2);
+            }
+          }
+        }
+
+        // Draw red line through any collinear triples
+        if (lineSegments.length > 0) {
+          ctx.save();
+          ctx.strokeStyle = "#f87171";
+          ctx.lineWidth = 2.5;
+          for (const [a, b] of lineSegments) {
+            const ca = cellCenter(a.r, a.c);
+            const cb = cellCenter(b.r, b.c);
+            ctx.beginPath();
+            ctx.moveTo(ca.x, ca.y);
+            ctx.lineTo(cb.x, cb.y);
+            ctx.stroke();
+          }
+          ctx.restore();
+        }
+
+        for (const { r, c } of pts) {
+          const { x, y } = cellCenter(r, c);
+          const inConflict = conflictCells.has(r + "," + c);
+          ctx.beginPath();
+          ctx.arc(x, y, radius, 0, Math.PI * 2);
+          ctx.fillStyle = inConflict ? "#ef4444" : "#50c878";
+          ctx.fill();
+        }
+
+        lblStats.textContent = "Tokens: " + tokens + " / " + TARGET_TOKENS;
+        lblStats.style.color = hasConflict ? "#f87171" : solved ? "#50c878" : "#e6edf3";
+
+        if (hasConflict) {
+          lblInfo.textContent = "3 tokens in a line! Move one highlighted token";
+          lblInfo.style.color = "#fca5a5";
+        } else if (solved) {
+          lblInfo.textContent = "12 / 12 placed with no three in a line!";
+          lblInfo.style.color = "#50c878";
+        } else {
+          lblInfo.textContent = "Place 12 tokens with no 3 on any straight line";
+          lblInfo.style.color = "#9fb3c8";
+        }
+      }
+
+      function getCellFromPointer(e) {
+        const rect = canvas.getBoundingClientRect();
+        if (!rect.width || !rect.height) return null;
+
+        const x = ((e.clientX - rect.left) * boardPx) / rect.width;
+        const y = ((e.clientY - rect.top) * boardPx) / rect.height;
+        const step = cellSize + GAP;
+
+        const dx = x - GAP;
+        const dy = y - GAP;
+        if (dx < 0 || dy < 0) return null;
+
+        const c = Math.floor(dx / step);
+        const r = Math.floor(dy / step);
+        if (r < 0 || r >= N || c < 0 || c >= N) return null;
+        if (dx % step >= cellSize || dy % step >= cellSize) return null;
+
+        return { r, c };
+      }
+
+      canvas.addEventListener("pointerdown", (e) => {
+        if (e.pointerType === "mouse" && e.button !== 0) return;
+        const cell = getCellFromPointer(e);
+        if (!cell) return;
+
+        grid[cell.r][cell.c] = !grid[cell.r][cell.c];
+        render();
+      });
+
+      if (btnClear) btnClear.addEventListener("click", clearGrid);
+
+      function scheduleResize() {
+        if (resizeRaf !== null) cancelAnimationFrame(resizeRaf);
+        resizeRaf = requestAnimationFrame(() => {
+          resizeRaf = null;
+          computeSize();
+          render();
+        });
+      }
+
+      window.addEventListener("resize", scheduleResize);
+      if (window.visualViewport) {
+        window.visualViewport.addEventListener("resize", scheduleResize);
+      }
+
+      computeSize();
+      render();
+    })();
+  </script>
+</body>
+</html>
