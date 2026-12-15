@@ -90,16 +90,17 @@
     <a href="../index.html">&larr; Games</a>
     <span>5&times;5 No Squares</span>
   </div>
-  <div id="stats" class="stats">Tokens: 0  |  Squares: 0</div>
-  <div id="info" class="info">Place tokens so no 4 form an axis-aligned square</div>
+  <div id="stats" class="stats">Tokens: 0 / 17</div>
+  <div id="info" class="info">Place up to 17 tokens with no axis-aligned square</div>
   <canvas id="board"></canvas>
   <div id="controls" class="controls">
     <button id="btnClear" type="button">Clear</button>
-    <button id="btnHint" type="button" class="primary">Place Safe</button>
+    <button id="btnNew" type="button" class="primary">New Game</button>
   </div>
 
   <script>
     const N = 5;
+    const MAX_TOKENS = 17; // OEIS A227133(5)
     const GAP = 6;
 
     const topbar = document.getElementById("topbar");
@@ -109,7 +110,7 @@
     const ctx = canvas.getContext("2d");
     const controls = document.getElementById("controls");
     const btnClear = document.getElementById("btnClear");
-    const btnHint = document.getElementById("btnHint");
+    const btnNew = document.getElementById("btnNew");
 
     let grid = Array.from({ length: N }, () => Array(N).fill(false));
     let cellSize = 60;
@@ -148,9 +149,8 @@
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     }
 
-    function findAxisSquares(g) {
+    function getConflictCells(g) {
       const conflictCells = new Set();
-      let squareCount = 0;
 
       for (let r = 0; r < N; r++) {
         for (let c = 0; c < N; c++) {
@@ -162,7 +162,6 @@
               [r + s, c + s]
             ];
             if (corners.every(([cr, cc]) => g[cr][cc])) {
-              squareCount++;
               for (const [cr, cc] of corners) {
                 conflictCells.add(`${cr},${cc}`);
               }
@@ -171,7 +170,7 @@
         }
       }
 
-      return { squareCount, conflictCells };
+      return conflictCells;
     }
 
     function countTokens(g) {
@@ -184,11 +183,18 @@
       return n;
     }
 
+    function resetGrid() {
+      grid = Array.from({ length: N }, () => Array(N).fill(false));
+      render();
+    }
+
     function render() {
       ctx.clearRect(0, 0, boardPx, boardPx);
       const step = cellSize + GAP;
       const tokens = countTokens(grid);
-      const { squareCount, conflictCells } = findAxisSquares(grid);
+      const conflictCells = getConflictCells(grid);
+      const hasConflict = conflictCells.size > 0;
+      const reachedMax = !hasConflict && tokens === MAX_TOKENS;
       const radius = Math.max(8, cellSize * 0.26);
 
       for (let r = 0; r < N; r++) {
@@ -216,14 +222,17 @@
         }
       }
 
-      lblStats.textContent = `Tokens: ${tokens}  |  Squares: ${squareCount}`;
-      lblStats.style.color = squareCount > 0 ? "#f87171" : "#e6edf3";
+      lblStats.textContent = `Tokens: ${tokens} / ${MAX_TOKENS}`;
+      lblStats.style.color = hasConflict ? "#f87171" : reachedMax ? "#50c878" : "#e6edf3";
 
-      if (squareCount > 0) {
-        lblInfo.textContent = `Conflict: ${squareCount} axis-aligned square${squareCount > 1 ? "s" : ""} formed`;
+      if (hasConflict) {
+        lblInfo.textContent = "Square formed! Remove one of the highlighted corners";
         lblInfo.style.color = "#fca5a5";
+      } else if (reachedMax) {
+        lblInfo.textContent = "Optimal 17 / 17 achieved with no squares!";
+        lblInfo.style.color = "#50c878";
       } else {
-        lblInfo.textContent = "Tap empty cells to place tokens; tap a token to remove";
+        lblInfo.textContent = "Place up to 17 tokens with no axis-aligned square";
         lblInfo.style.color = "#9fb3c8";
       }
     }
@@ -246,30 +255,8 @@
       render();
     });
 
-    btnClear.addEventListener("click", () => {
-      grid = Array.from({ length: N }, () => Array(N).fill(false));
-      render();
-    });
-
-    btnHint.addEventListener("click", () => {
-      const candidates = [];
-      for (let r = 0; r < N; r++) {
-        for (let c = 0; c < N; c++) {
-          if (!grid[r][c]) {
-            grid[r][c] = true;
-            if (findAxisSquares(grid).squareCount === 0) {
-              candidates.push([r, c]);
-            }
-            grid[r][c] = false;
-          }
-        }
-      }
-      if (candidates.length > 0) {
-        const [hr, hc] = candidates[Math.floor(Math.random() * candidates.length)];
-        grid[hr][hc] = true;
-      }
-      render();
-    });
+    btnClear.addEventListener("click", resetGrid);
+    btnNew.addEventListener("click", resetGrid);
 
     function scheduleResize() {
       if (resizeRaf) cancelAnimationFrame(resizeRaf);
@@ -278,14 +265,3 @@
         render();
       });
     }
-
-    window.addEventListener("resize", scheduleResize);
-    if (window.visualViewport) {
-      window.visualViewport.addEventListener("resize", scheduleResize);
-    }
-
-    computeSize();
-    render();
-  </script>
-</body>
-</html>
