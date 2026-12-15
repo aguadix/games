@@ -1,0 +1,310 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>3x3 Lights Out</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 100%;
+      min-height: 100svh;
+      background: #141923;
+      color: #e6edf3;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      overflow-x: hidden;
+      overflow-y: auto;
+      touch-action: manipulation;
+    }
+    body {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: flex-start;
+      padding: max(12px, env(safe-area-inset-top)) 12px max(16px, env(safe-area-inset-bottom));
+      gap: 6px;
+    }
+    .topbar {
+      width: 100%;
+      max-width: 480px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 0.85rem;
+    }
+    .topbar a {
+      color: #9fb3c8;
+      text-decoration: none;
+      padding: 4px 0;
+    }
+    .stats {
+      font-size: 1.15rem;
+      font-weight: 700;
+      text-align: center;
+      line-height: 1.25;
+    }
+    .info {
+      font-size: 0.9rem;
+      color: #9fb3c8;
+      min-height: 1.3em;
+      text-align: center;
+      line-height: 1.25;
+    }
+    canvas {
+      background: #1e2636;
+      border-radius: 6px;
+      display: block;
+      cursor: pointer;
+      flex-shrink: 0;
+      touch-action: none;
+      -webkit-tap-highlight-color: transparent;
+    }
+    .controls {
+      display: flex;
+      gap: 10px;
+      margin-top: 4px;
+      flex-wrap: wrap;
+      justify-content: center;
+      width: 100%;
+      max-width: 480px;
+    }
+    button {
+      border: none;
+      border-radius: 6px;
+      padding: 10px 18px;
+      font-size: 0.95rem;
+      font-weight: 700;
+      cursor: pointer;
+      color: #ffffff;
+      background: #2b3648;
+      flex: 1 1 auto;
+      min-width: 120px;
+      max-width: 180px;
+    }
+    button:active { opacity: 0.85; }
+    button.primary { background: #2e6f40; }
+  </style>
+</head>
+<body>
+  <div id="topbar" class="topbar">
+    <a href="../index.html">&larr; Games</a>
+    <span>3&times;3 Lights Out</span>
+  </div>
+  <div id="stats" class="stats">Lit: 0 / 9  |  Moves: 0</div>
+  <div id="info" class="info">Turn off all 9 lights (toggles cell + orthogonal neighbors)</div>
+  <canvas id="board"></canvas>
+  <div id="controls" class="controls">
+    <button id="btnReset" type="button">Reset</button>
+    <button id="btnNew" type="button" class="primary">New Puzzle</button>
+  </div>
+
+  <script>
+    const N = 3;
+    const GAP = 8;
+
+    const topbar = document.getElementById("topbar");
+    const lblStats = document.getElementById("stats");
+    const lblInfo = document.getElementById("info");
+    const canvas = document.getElementById("board");
+    const ctx = canvas.getContext("2d");
+    const controls = document.getElementById("controls");
+    const btnReset = document.getElementById("btnReset");
+    const btnNew = document.getElementById("btnNew");
+
+    let initialGrid = [];
+    let grid = [];
+    let moves = 0;
+    let cellSize = 96;
+    let boardPx = 312;
+    let resizeRaf = null;
+
+    function getViewportSize() {
+      const vv = window.visualViewport;
+      const w = vv && vv.width ? vv.width : (document.documentElement.clientWidth || window.innerWidth || 360);
+      const h = vv && vv.height ? vv.height : (document.documentElement.clientHeight || window.innerHeight || 640);
+      return { w: Math.max(240, w), h: Math.max(320, h) };
+    }
+
+    function computeSize() {
+      const dpr = Math.min(window.devicePixelRatio || 1, 3);
+      const { w, h } = getViewportSize();
+
+      const uiHeight =
+        (topbar ? topbar.offsetHeight : 24) +
+        (lblStats ? lblStats.offsetHeight : 26) +
+        (lblInfo ? lblInfo.offsetHeight : 22) +
+        (controls ? controls.offsetHeight : 44) +
+        54;
+
+      const availW = Math.max(200, Math.min(w - 24, 480));
+      const availH = Math.max(180, h - uiHeight);
+      const maxSide = Math.min(availW, availH, 390);
+
+      cellSize = Math.max(52, Math.floor((maxSide - GAP * (N + 1)) / N));
+      boardPx = GAP + N * (cellSize + GAP);
+
+      canvas.style.width = boardPx + "px";
+      canvas.style.height = boardPx + "px";
+      canvas.width = Math.round(boardPx * dpr);
+      canvas.height = Math.round(boardPx * dpr);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    }
+
+    function cloneGrid(src) {
+      return src.map((row) => row.slice());
+    }
+
+    function applyToggle(target, r, c) {
+      const dirs = [
+        [0, 0],
+        [-1, 0],
+        [1, 0],
+        [0, -1],
+        [0, 1]
+      ];
+      for (const [dr, dc] of dirs) {
+        const nr = r + dr;
+        const nc = c + dc;
+        if (nr >= 0 && nr < N && nc >= 0 && nc < N) {
+          target[nr][nc] = target[nr][nc] ? 0 : 1;
+        }
+      }
+    }
+
+    function countLit(g) {
+      let sum = 0;
+      for (let r = 0; r < N; r++) {
+        for (let c = 0; c < N; c++) {
+          sum += g[r][c];
+        }
+      }
+      return sum;
+    }
+
+    function newPuzzle() {
+      const g = Array.from({ length: N }, () => Array(N).fill(0));
+      // Apply random presses from solved (all-off) state so every board is solvable
+      for (let r = 0; r < N; r++) {
+        for (let c = 0; c < N; c++) {
+          if (Math.random() < 0.5) {
+            applyToggle(g, r, c);
+          }
+        }
+      }
+      // Ensure at least 3 lights are on so the puzzle is non-trivial
+      if (countLit(g) < 3) {
+        applyToggle(g, 1, 1);
+        applyToggle(g, 0, 1);
+      }
+      initialGrid = cloneGrid(g);
+      grid = cloneGrid(g);
+      moves = 0;
+      render();
+    }
+
+    function resetBoard() {
+      grid = cloneGrid(initialGrid);
+      moves = 0;
+      render();
+    }
+
+    function drawRoundedRect(x, y, w, h, r) {
+      const radius = Math.min(r, w / 2, h / 2);
+      ctx.beginPath();
+      ctx.moveTo(x + radius, y);
+      ctx.arcTo(x + w, y, x + w, y + h, radius);
+      ctx.arcTo(x + w, y + h, x, y + h, radius);
+      ctx.arcTo(x, y + h, x, y, radius);
+      ctx.arcTo(x, y, x + w, y, radius);
+      ctx.closePath();
+    }
+
+    function render() {
+      ctx.clearRect(0, 0, boardPx, boardPx);
+      const step = cellSize + GAP;
+      const litCount = countLit(grid);
+      const solved = litCount === 0;
+      const labelFont = Math.max(13, Math.min(20, Math.round(cellSize * 0.2)));
+
+      for (let r = 0; r < N; r++) {
+        for (let c = 0; c < N; c++) {
+          const x = GAP + c * step;
+          const y = GAP + r * step;
+          const isOn = grid[r][c] === 1;
+
+          drawRoundedRect(x, y, cellSize, cellSize, 8);
+          ctx.fillStyle = isOn ? "#eab308" : "#28354a";
+          ctx.fill();
+
+          ctx.lineWidth = 2;
+          ctx.strokeStyle = isOn ? "#fde047" : "#3a4b68";
+          ctx.stroke();
+
+          // Subtle indicator ring/dot inside lit cells
+          if (isOn) {
+            ctx.beginPath();
+            ctx.arc(x + cellSize / 2, y + cellSize / 2, Math.max(8, cellSize * 0.16), 0, Math.PI * 2);
+            ctx.fillStyle = "#fef9c3";
+            ctx.fill();
+          }
+
+          ctx.fillStyle = isOn ? "#141923" : "#7e93b5";
+          ctx.font = `700 ${labelFont}px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif`;
+          ctx.textAlign = "center";
+          ctx.textBaseline = "middle";
+          ctx.fillText(isOn ? "ON" : "OFF", x + cellSize / 2, y + cellSize - labelFont * 0.85);
+        }
+      }
+
+      lblStats.textContent = `Lit: ${litCount} / ${N * N}  |  Moves: ${moves}`;
+      lblStats.style.color = solved ? "#50c878" : "#e6edf3";
+
+      if (solved) {
+        lblInfo.textContent = `All lights off in ${moves} moves!`;
+        lblInfo.style.color = "#50c878";
+      } else {
+        lblInfo.textContent = "Turn off all 9 lights (toggles cell + orthogonal neighbors)";
+        lblInfo.style.color = "#9fb3c8";
+      }
+    }
+
+    canvas.addEventListener("pointerdown", (e) => {
+      if (e.button !== undefined && e.button !== 0 && e.pointerType === "mouse") return;
+      const rect = canvas.getBoundingClientRect();
+      if (!rect.width || !rect.height) return;
+
+      const x = ((e.clientX - rect.left) * boardPx) / rect.width;
+      const y = ((e.clientY - rect.top) * boardPx) / rect.height;
+      const step = cellSize + GAP;
+
+      const c = Math.floor((x - GAP) / step);
+      const r = Math.floor((y - GAP) / step);
+      if (r < 0 || r >= N || c < 0 || c >= N) return;
+      if ((x - GAP) % step >= cellSize || (y - GAP) % step >= cellSize) return;
+
+      applyToggle(grid, r, c);
+      moves++;
+      render();
+    });
+
+    btnReset.addEventListener("click", resetBoard);
+    btnNew.addEventListener("click", newPuzzle);
+
+    function scheduleResize() {
+      if (resizeRaf) cancelAnimationFrame(resizeRaf);
+      resizeRaf = requestAnimationFrame(() => {
+        computeSize();
+        render();
+      });
+    }
+
+    window.addEventListener("resize", scheduleResize);
+    if (window.visualViewport) {
+      window.visualViewport.addEventListener("resize", scheduleResize);
+    }
+
+    computeSize();
+    newPuzzle();
+  </script>
+</body>
+</html>
