@@ -1,0 +1,524 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>6x6 Hitori</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 100%;
+      min-height: 100svh;
+      background: #141923;
+      color: #e6edf3;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      overflow-x: hidden;
+      overflow-y: auto;
+      touch-action: manipulation;
+    }
+    body {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: flex-start;
+      padding: max(12px, env(safe-area-inset-top)) 12px max(16px, env(safe-area-inset-bottom));
+      gap: 6px;
+    }
+    .topbar {
+      width: 100%;
+      max-width: 480px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 0.85rem;
+    }
+    .topbar a {
+      color: #9fb3c8;
+      text-decoration: none;
+      padding: 4px 0;
+    }
+    .stats {
+      font-size: 1.15rem;
+      font-weight: 700;
+      text-align: center;
+      line-height: 1.25;
+    }
+    .info {
+      font-size: 0.9rem;
+      color: #9fb3c8;
+      min-height: 1.3em;
+      text-align: center;
+      line-height: 1.25;
+    }
+    canvas {
+      background: #1e2636;
+      border-radius: 6px;
+      display: block;
+      cursor: pointer;
+      flex-shrink: 0;
+      touch-action: none;
+      -webkit-tap-highlight-color: transparent;
+    }
+    .controls {
+      display: flex;
+      gap: 10px;
+      margin-top: 4px;
+      flex-wrap: wrap;
+      justify-content: center;
+      width: 100%;
+      max-width: 480px;
+    }
+    button {
+      border: none;
+      border-radius: 6px;
+      padding: 10px 14px;
+      font-size: 0.95rem;
+      font-weight: 700;
+      cursor: pointer;
+      color: #ffffff;
+      background: #2b3648;
+      flex: 1 1 auto;
+      min-width: 95px;
+      max-width: 150px;
+    }
+    button:active { opacity: 0.85; }
+    button.primary { background: #2e6f40; }
+  </style>
+</head>
+<body>
+  <div id="topbar" class="topbar">
+    <a href="../index.html">&larr; Games</a>
+    <span>6&times;6 Hitori</span>
+  </div>
+  <div id="stats" class="stats">Shaded: 0  |  Conflicts: 0</div>
+  <div id="info" class="info">Shade cells so no number repeats in a row or column</div>
+  <canvas id="board"></canvas>
+  <div id="controls" class="controls">
+    <button id="btnClear" type="button">Clear</button>
+    <button id="btnCheck" type="button">Check</button>
+    <button id="btnNew" type="button" class="primary">New Game</button>
+  </div>
+
+  <script>
+    (function () {
+      const N = 6;
+      const GAP = 6;
+
+      // Preset solvable 6x6 Hitori boards (each with a known valid non-adjacent shading)
+      const PRESETS = [
+        [
+          [4, 2, 6, 3, 2, 1],
+          [6, 3, 1, 5, 4, 2],
+          [2, 5, 4, 1, 6, 3],
+          [3, 1, 5, 2, 3, 6],
+          [5, 6, 2, 4, 1, 4],
+          [1, 4, 3, 6, 5, 5]
+        ],
+        [
+          [2, 5, 3, 6, 1, 5],
+          [6, 1, 4, 2, 5, 3],
+          [3, 4, 6, 1, 2, 4],
+          [5, 2, 1, 4, 3, 6],
+          [1, 6, 5, 3, 4, 2],
+          [4, 3, 2, 5, 6, 1]
+        ],
+        [
+          [5, 3, 2, 4, 6, 2],
+          [1, 6, 4, 5, 3, 1],
+          [4, 2, 6, 3, 1, 5],
+          [6, 5, 1, 2, 4, 3],
+          [2, 1, 3, 6, 5, 4],
+          [3, 4, 5, 1, 2, 6]
+        ],
+        [
+          [3, 6, 4, 2, 5, 1],
+          [2, 4, 1, 6, 3, 5],
+          [5, 1, 3, 4, 2, 6],
+          [4, 2, 6, 5, 1, 3],
+          [1, 5, 2, 3, 6, 4],
+          [6, 3, 5, 1, 4, 2]
+        ]
+      ];
+
+      const topbar = document.getElementById("topbar");
+      const lblStats = document.getElementById("stats");
+      const lblInfo = document.getElementById("info");
+      const canvas = document.getElementById("board");
+      const ctx = canvas ? canvas.getContext("2d") : null;
+      const controls = document.getElementById("controls");
+      const btnClear = document.getElementById("btnClear");
+      const btnCheck = document.getElementById("btnCheck");
+      const btnNew = document.getElementById("btnNew");
+
+      if (!canvas || !ctx || !lblStats || !lblInfo) return;
+
+      let puzzle = [];
+      let shaded = createBoolGrid();
+      let highlightConflicts = false;
+      let statusOverride = null;
+      let presetIndex = -1;
+      let cellSize = 54;
+      let boardPx = 366;
+      let resizeRaf = null;
+
+      function createBoolGrid() {
+        return Array.from({ length: N }, () => Array(N).fill(false));
+      }
+
+      function cloneGrid(g) {
+        return g.map((row) => row.slice());
+      }
+
+      function transformGrid(base, rotTurns, flipH) {
+        let cur = cloneGrid(base);
+        for (let t = 0; t < rotTurns; t++) {
+          const next = createBoolGrid();
+          for (let r = 0; r < N; r++) {
+            for (let c = 0; c < N; c++) {
+              next[c][N - 1 - r] = cur[r][c];
+            }
+          }
+          cur = next;
+        }
+        if (flipH) {
+          for (let r = 0; r < N; r++) {
+            cur[r].reverse();
+          }
+        }
+        return cur;
+      }
+
+      function permuteLabels(g) {
+        const perm = [1, 2, 3, 4, 5, 6];
+        for (let i = perm.length - 1; i > 0; i--) {
+          const j = Math.floor(Math.random() * (i + 1));
+          const tmp = perm[i];
+          perm[i] = perm[j];
+          perm[j] = tmp;
+        }
+        return g.map((row) => row.map((v) => perm[v - 1]));
+      }
+
+      function newGame() {
+        let nextIdx = Math.floor(Math.random() * PRESETS.length);
+        if (PRESETS.length > 1 && nextIdx === presetIndex) {
+          nextIdx = (nextIdx + 1) % PRESETS.length;
+        }
+        presetIndex = nextIdx;
+
+        const rotTurns = Math.floor(Math.random() * 4);
+        const flipH = Math.random() < 0.5;
+        puzzle = permuteLabels(transformGrid(PRESETS[presetIndex], rotTurns, flipH));
+        shaded = createBoolGrid();
+        highlightConflicts = false;
+        statusOverride = null;
+        render();
+      }
+
+      function clearShading() {
+        shaded = createBoolGrid();
+        highlightConflicts = false;
+        statusOverride = null;
+        render();
+      }
+
+      function getViewportSize() {
+        const vv = window.visualViewport;
+        const rawW = vv && typeof vv.width === "number" && vv.width > 0
+          ? vv.width
+          : (document.documentElement.clientWidth || window.innerWidth || 360);
+        const rawH = vv && typeof vv.height === "number" && vv.height > 0
+          ? vv.height
+          : (document.documentElement.clientHeight || window.innerHeight || 640);
+        return { w: Math.max(240, rawW), h: Math.max(320, rawH) };
+      }
+
+      function computeSize() {
+        const dpr = Math.min(Math.max(window.devicePixelRatio || 1, 1), 3);
+        const { w, h } = getViewportSize();
+
+        const uiHeight =
+          (topbar ? topbar.offsetHeight : 24) +
+          lblStats.offsetHeight +
+          lblInfo.offsetHeight +
+          (controls ? controls.offsetHeight : 44) +
+          54;
+
+        const availW = Math.max(200, Math.min(w - 24, 480));
+        const availH = Math.max(180, h - uiHeight);
+        const maxSide = Math.min(availW, availH, 396);
+
+        cellSize = Math.max(34, Math.floor((maxSide - GAP * (N + 1)) / N));
+        boardPx = GAP + N * (cellSize + GAP);
+
+        canvas.style.width = boardPx + "px";
+        canvas.style.height = boardPx + "px";
+        canvas.width = Math.round(boardPx * dpr);
+        canvas.height = Math.round(boardPx * dpr);
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      }
+
+      function areUnshadedConnected() {
+        let start = null;
+        let unshadedTotal = 0;
+
+        for (let r = 0; r < N; r++) {
+          for (let c = 0; c < N; c++) {
+            if (!shaded[r][c]) {
+              unshadedTotal++;
+              if (!start) start = [r, c];
+            }
+          }
+        }
+
+        if (unshadedTotal <= 1) return true;
+
+        const visited = Array.from({ length: N }, () => Array(N).fill(false));
+        const queue = [start];
+        visited[start[0]][start[1]] = true;
+        let seen = 0;
+
+        const dirs = [
+          [-1, 0],
+          [1, 0],
+          [0, -1],
+          [0, 1]
+        ];
+
+        while (queue.length > 0) {
+          const [r, c] = queue.shift();
+          seen++;
+          for (const [dr, dc] of dirs) {
+            const nr = r + dr;
+            const nc = c + dc;
+            if (nr >= 0 && nr < N && nc >= 0 && nc < N && !shaded[nr][nc] && !visited[nr][nc]) {
+              visited[nr][nc] = true;
+              queue.push([nr, nc]);
+            }
+          }
+        }
+
+        return seen === unshadedTotal;
+      }
+
+      function evaluateBoard() {
+        const conflictCells = new Set();
+        let shadedCount = 0;
+        let duplicateGroups = 0;
+        let adjacentShadedPairs = 0;
+
+        // 1. Check duplicate unshaded numbers in each row
+        for (let r = 0; r < N; r++) {
+          const map = new Map();
+          for (let c = 0; c < N; c++) {
+            if (shaded[r][c]) continue;
+            const val = puzzle[r][c];
+            if (!map.has(val)) map.set(val, []);
+            map.get(val).push([r, c]);
+          }
+          for (const cells of map.values()) {
+            if (cells.length > 1) {
+              duplicateGroups++;
+              for (const [cr, cc] of cells) conflictCells.add(cr + "," + cc);
+            }
+          }
+        }
+
+        // 2. Check duplicate unshaded numbers in each column
+        for (let c = 0; c < N; c++) {
+          const map = new Map();
+          for (let r = 0; r < N; r++) {
+            if (shaded[r][c]) continue;
+            const val = puzzle[r][c];
+            if (!map.has(val)) map.set(val, []);
+            map.get(val).push([r, c]);
+          }
+          for (const cells of map.values()) {
+            if (cells.length > 1) {
+              duplicateGroups++;
+              for (const [cr, cc] of cells) conflictCells.add(cr + "," + cc);
+            }
+          }
+        }
+
+        // 3. Check orthogonally adjacent shaded cells and count shaded cells
+        for (let r = 0; r < N; r++) {
+          for (let c = 0; c < N; c++) {
+            if (!shaded[r][c]) continue;
+            shadedCount++;
+            if (c + 1 < N && shaded[r][c + 1]) {
+              adjacentShadedPairs++;
+              conflictCells.add(r + "," + c);
+              conflictCells.add(r + "," + (c + 1));
+            }
+            if (r + 1 < N && shaded[r + 1][c]) {
+              adjacentShadedPairs++;
+              conflictCells.add(r + "," + c);
+              conflictCells.add((r + 1) + "," + c);
+            }
+          }
+        }
+
+        const connected = areUnshadedConnected();
+        const conflictCount = duplicateGroups + adjacentShadedPairs + (connected ? 0 : 1);
+        const solved = shadedCount > 0 && duplicateGroups === 0 && adjacentShadedPairs === 0 && connected;
+
+        return {
+          shadedCount,
+          duplicateGroups,
+          adjacentShadedPairs,
+          connected,
+          conflictCount,
+          conflictCells,
+          solved
+        };
+      }
+
+      function handleCheck() {
+        const res = evaluateBoard();
+        highlightConflicts = res.conflictCount > 0;
+        if (res.solved) {
+          statusOverride = {
+            text: "Puzzle solved! All rows, columns, and shading rules satisfied",
+            color: "#50c878"
+          };
+        } else if (res.adjacentShadedPairs > 0) {
+          statusOverride = {
+            text: "Shaded cells cannot touch orthogonally",
+            color: "#fca5a5"
+          };
+        } else if (res.duplicateGroups > 0) {
+          statusOverride = {
+            text: "Duplicate unshaded numbers found in a row or column",
+            color: "#fca5a5"
+          };
+        } else if (!res.connected) {
+          statusOverride = {
+            text: "Unshaded cells must form a single connected region",
+            color: "#fca5a5"
+          };
+        } else {
+          statusOverride = {
+            text: "Valid so far — keep shading duplicate numbers",
+            color: "#9fb3c8"
+          };
+        }
+        render();
+      }
+
+      function render() {
+        ctx.clearRect(0, 0, boardPx, boardPx);
+        const step = cellSize + GAP;
+        const res = evaluateBoard();
+        const fontPx = Math.max(16, Math.min(28, Math.round(cellSize * 0.44)));
+
+        for (let r = 0; r < N; r++) {
+          for (let c = 0; c < N; c++) {
+            const x = GAP + c * step;
+            const y = GAP + r * step;
+            const isShaded = shaded[r][c];
+            const isConflict = highlightConflicts && res.conflictCells.has(r + "," + c);
+
+            if (isConflict) {
+              ctx.fillStyle = isShaded ? "#4c1d24" : "#3b1d24";
+            } else if (isShaded) {
+              ctx.fillStyle = "#11161f";
+            } else {
+              ctx.fillStyle = res.solved ? "#243b2f" : "#28354a";
+            }
+            ctx.fillRect(x, y, cellSize, cellSize);
+
+            if (isConflict) {
+              ctx.strokeStyle = "#ef4444";
+              ctx.lineWidth = 2;
+              ctx.strokeRect(x + 1, y + 1, cellSize - 2, cellSize - 2);
+            } else if (res.solved && !isShaded) {
+              ctx.strokeStyle = "#50c878";
+              ctx.lineWidth = 1.5;
+              ctx.strokeRect(x + 0.75, y + 0.75, cellSize - 1.5, cellSize - 1.5);
+            }
+
+            ctx.fillStyle = isConflict
+              ? "#fca5a5"
+              : isShaded
+                ? "#64748b"
+                : "#e6edf3";
+            ctx.font = "700 " + fontPx + "px -apple-system, BlinkMacSystemFont, \"Segoe UI\", Roboto, Helvetica, Arial, sans-serif";
+            ctx.textAlign = "center";
+            ctx.textBaseline = "middle";
+            ctx.fillText(String(puzzle[r][c]), x + cellSize / 2, y + cellSize / 2 + 1);
+          }
+        }
+
+        lblStats.textContent = "Shaded: " + res.shadedCount + "  |  Conflicts: " + res.conflictCount;
+        lblStats.style.color = res.solved
+          ? "#50c878"
+          : (highlightConflicts && res.conflictCount > 0 ? "#f87171" : "#e6edf3");
+
+        if (res.solved) {
+          lblInfo.textContent = "Puzzle solved! All rules satisfied";
+          lblInfo.style.color = "#50c878";
+        } else if (statusOverride) {
+          lblInfo.textContent = statusOverride.text;
+          lblInfo.style.color = statusOverride.color;
+        } else {
+          lblInfo.textContent = "Shade cells so no number repeats in a row or column";
+          lblInfo.style.color = "#9fb3c8";
+        }
+      }
+
+      function getCellFromPointer(e) {
+        const rect = canvas.getBoundingClientRect();
+        if (!rect.width || !rect.height) return null;
+
+        const x = ((e.clientX - rect.left) * boardPx) / rect.width;
+        const y = ((e.clientY - rect.top) * boardPx) / rect.height;
+        const step = cellSize + GAP;
+
+        const dx = x - GAP;
+        const dy = y - GAP;
+        if (dx < 0 || dy < 0) return null;
+
+        const c = Math.floor(dx / step);
+        const r = Math.floor(dy / step);
+        if (r < 0 || r >= N || c < 0 || c >= N) return null;
+        if (dx % step >= cellSize || dy % step >= cellSize) return null;
+
+        return { r, c };
+      }
+
+      canvas.addEventListener("pointerdown", (e) => {
+        if (e.pointerType === "mouse" && e.button !== 0) return;
+        const cell = getCellFromPointer(e);
+        if (!cell) return;
+
+        shaded[cell.r][cell.c] = !shaded[cell.r][cell.c];
+        highlightConflicts = false;
+        statusOverride = null;
+        render();
+      });
+
+      if (btnClear) btnClear.addEventListener("click", clearShading);
+      if (btnCheck) btnCheck.addEventListener("click", handleCheck);
+      if (btnNew) btnNew.addEventListener("click", newGame);
+
+      function scheduleResize() {
+        if (resizeRaf !== null) cancelAnimationFrame(resizeRaf);
+        resizeRaf = requestAnimationFrame(() => {
+          resizeRaf = null;
+          computeSize();
+          render();
+        });
+      }
+
+      window.addEventListener("resize", scheduleResize);
+      if (window.visualViewport) {
+        window.visualViewport.addEventListener("resize", scheduleResize);
+      }
+
+      computeSize();
+      newGame();
+    })();
+  </script>
+</body>
+</html>
