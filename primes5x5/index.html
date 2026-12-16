@@ -90,8 +90,8 @@
     <a href="../index.html">&larr; Games</a>
     <span>5&times;5 Prime Finder</span>
   </div>
-  <div id="stats" class="stats">Marked: 0  |  False: &ndash;</div>
-  <div id="info" class="info">Mark all 3-digit primes (no evens or multiples of 5)</div>
+  <div id="stats" class="stats">Marked: 0 / 10  |  False: &ndash;</div>
+  <div id="info" class="info">Find all 10 three-digit primes (no evens or multiples of 5)</div>
   <canvas id="board"></canvas>
   <div id="controls" class="controls">
     <button id="btnClear" type="button">Clear</button>
@@ -103,6 +103,7 @@
     (function () {
       const N = 5;
       const TOTAL = N * N;
+      const TARGET_PRIMES = 10;
       const GAP = 7;
 
       const topbar = document.getElementById("topbar");
@@ -144,7 +145,6 @@
 
       let grid = [];
       let marked = [];
-      let totalPrimes = 0;
       let reportedFalseCount = null;
       let statusOverride = null;
       let cellSize = 62;
@@ -174,7 +174,7 @@
 
       function newGame() {
         const used = new Set();
-        const primeCount = 5 + Math.floor(Math.random() * 4); // 5 to 8 primes
+        const primeCount = TARGET_PRIMES;
         const compositeCount = TOTAL - primeCount;
 
         const chosen = [];
@@ -188,7 +188,6 @@
         shuffleInPlace(chosen);
         grid = chosen;
         marked = Array(TOTAL).fill(false);
-        totalPrimes = grid.filter((v) => isPrimeArr[v]).length;
         reportedFalseCount = null;
         statusOverride = null;
         render();
@@ -211,7 +210,7 @@
           if (isPrimeArr[grid[i]]) found++;
           else falseMarks++;
         }
-        const solved = found === totalPrimes && falseMarks === 0;
+        const solved = found === TARGET_PRIMES && falseMarks === 0;
         return { markedCount, found, falseMarks, solved };
       }
 
@@ -220,7 +219,7 @@
         reportedFalseCount = falseMarks;
         if (solved) {
           statusOverride = {
-            text: "Solved! All " + totalPrimes + " primes marked with 0 false marks",
+            text: "Solved! All " + TARGET_PRIMES + " primes marked with 0 false marks",
             color: "#50c878"
           };
         } else {
@@ -319,17 +318,24 @@
         }
 
         const falseDisplay = reportedFalseCount === null ? "\u2013" : String(reportedFalseCount);
-        lblStats.textContent = "Marked: " + markedCount + "  |  False: " + falseDisplay;
+        lblStats.textContent = "Marked: " + markedCount + " / " + TARGET_PRIMES + "  |  False: " + falseDisplay;
         lblStats.style.color = solved ? "#50c878" : "#e6edf3";
 
         if (solved) {
-          lblInfo.textContent = "Solved! All " + totalPrimes + " primes marked";
+          lblInfo.textContent = "Solved! All " + TARGET_PRIMES + " primes marked";
           lblInfo.style.color = "#50c878";
         } else if (statusOverride) {
           lblInfo.textContent = statusOverride.text;
           lblInfo.style.color = statusOverride.color;
         } else {
-          lblInfo.textContent = "Mark all 3-digit primes (no evens or multiples of 5)";
+          const rem = TARGET_PRIMES - markedCount;
+          if (rem > 0) {
+            lblInfo.textContent = "Marked " + markedCount + " of " + TARGET_PRIMES + " (" + rem + " more to reach 10)";
+          } else if (rem === 0) {
+            lblInfo.textContent = "10 tiles marked — press Check to see if any are composite";
+          } else {
+            lblInfo.textContent = markedCount + " tiles marked (" + Math.abs(rem) + " over 10)";
+          }
           lblInfo.style.color = "#9fb3c8";
         }
       }
