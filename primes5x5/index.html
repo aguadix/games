@@ -90,7 +90,7 @@
     <a href="../index.html">&larr; Games</a>
     <span>5&times;5 Prime Finder</span>
   </div>
-  <div id="stats" class="stats">Found: 0 / 0  |  False: 0</div>
+  <div id="stats" class="stats">Marked: 0  |  False: &ndash;</div>
   <div id="info" class="info">Mark all 3-digit prime numbers (100&ndash;999) on the grid</div>
   <canvas id="board"></canvas>
   <div id="controls" class="controls">
@@ -151,7 +151,7 @@
       let grid = [];
       let marked = [];
       let totalPrimes = 0;
-      let checkedMode = false;
+      let reportedFalseCount = null;
       let statusOverride = null;
       let cellSize = 62;
       let boardPx = 352;
@@ -193,52 +193,44 @@
         grid = chosen;
         marked = Array(TOTAL).fill(false);
         totalPrimes = grid.filter((v) => isPrimeArr[v]).length;
-        checkedMode = false;
+        reportedFalseCount = null;
         statusOverride = null;
         render();
       }
 
       function clearMarks() {
         marked = Array(TOTAL).fill(false);
-        checkedMode = false;
+        reportedFalseCount = null;
         statusOverride = null;
         render();
       }
 
       function getCounts() {
+        let markedCount = 0;
         let found = 0;
         let falseMarks = 0;
         for (let i = 0; i < TOTAL; i++) {
           if (!marked[i]) continue;
+          markedCount++;
           if (isPrimeArr[grid[i]]) found++;
           else falseMarks++;
         }
         const solved = found === totalPrimes && falseMarks === 0;
-        return { found, falseMarks, solved };
+        return { markedCount, found, falseMarks, solved };
       }
 
       function handleCheck() {
-        checkedMode = true;
-        const { found, falseMarks, solved } = getCounts();
+        const { falseMarks, solved } = getCounts();
+        reportedFalseCount = falseMarks;
         if (solved) {
           statusOverride = {
-            text: "All " + totalPrimes + " primes marked with zero false positives!",
+            text: "Solved! All " + totalPrimes + " primes marked with 0 false marks",
             color: "#50c878"
-          };
-        } else if (falseMarks > 0 && found < totalPrimes) {
-          statusOverride = {
-            text: "Red = composite, amber = missed prime (" + found + "/" + totalPrimes + " found)",
-            color: "#fca5a5"
-          };
-        } else if (falseMarks > 0) {
-          statusOverride = {
-            text: falseMarks + (falseMarks === 1 ? " marked number is composite" : " marked numbers are composite"),
-            color: "#fca5a5"
           };
         } else {
           statusOverride = {
-            text: "No false marks — " + (totalPrimes - found) + " prime(s) still unmarked",
-            color: "#fbbf24"
+            text: "False marks: " + falseMarks,
+            color: falseMarks > 0 ? "#fca5a5" : "#9fb3c8"
           };
         }
         render();
@@ -294,14 +286,13 @@
       function render() {
         ctx.clearRect(0, 0, boardPx, boardPx);
         const step = cellSize + GAP;
-        const { found, falseMarks, solved } = getCounts();
+        const { markedCount, solved } = getCounts();
         const fontPx = Math.max(15, Math.min(26, Math.round(cellSize * 0.36)));
 
         for (let r = 0; r < N; r++) {
           for (let c = 0; c < N; c++) {
             const idx = r * N + c;
             const val = grid[idx];
-            const prime = isPrimeArr[val];
             const isMarked = marked[idx];
             const x = GAP + c * step;
             const y = GAP + r * step;
@@ -310,15 +301,7 @@
             let stroke = "#3b4a63";
             let textColor = "#e6edf3";
 
-            if (checkedMode && isMarked && !prime) {
-              fill = "#4c1d24";
-              stroke = "#ef4444";
-              textColor = "#fca5a5";
-            } else if (checkedMode && !isMarked && prime) {
-              fill = "#453314";
-              stroke = "#f59e0b";
-              textColor = "#fde68a";
-            } else if (isMarked) {
+            if (isMarked) {
               fill = solved ? "#2e6f40" : "#215578";
               stroke = solved ? "#50c878" : "#4ea8de";
               textColor = "#ffffff";
@@ -339,13 +322,12 @@
           }
         }
 
-        lblStats.textContent = "Found: " + found + " / " + totalPrimes + "  |  False: " + falseMarks;
-        lblStats.style.color = solved
-          ? "#50c878"
-          : (checkedMode && falseMarks > 0 ? "#f87171" : "#e6edf3");
+        const falseDisplay = reportedFalseCount === null ? "\u2013" : String(reportedFalseCount);
+        lblStats.textContent = "Marked: " + markedCount + "  |  False: " + falseDisplay;
+        lblStats.style.color = solved ? "#50c878" : "#e6edf3";
 
         if (solved) {
-          lblInfo.textContent = "Solved! All " + totalPrimes + " primes found";
+          lblInfo.textContent = "Solved! All " + totalPrimes + " primes marked";
           lblInfo.style.color = "#50c878";
         } else if (statusOverride) {
           lblInfo.textContent = statusOverride.text;
@@ -382,13 +364,8 @@
         if (idx === null) return;
 
         marked[idx] = !marked[idx];
-        checkedMode = false;
+        reportedFalseCount = null;
         statusOverride = null;
-
-        const { solved } = getCounts();
-        if (solved) {
-          checkedMode = true;
-        }
         render();
       });
 
