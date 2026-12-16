@@ -1,0 +1,402 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>Square Loop (32)</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 100%;
+      min-height: 100svh;
+      background: #141923;
+      color: #e6edf3;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      overflow-x: hidden;
+      overflow-y: auto;
+      touch-action: manipulation;
+    }
+    body {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: flex-start;
+      padding: max(12px, env(safe-area-inset-top)) 12px max(16px, env(safe-area-inset-bottom));
+      gap: 6px;
+    }
+    .topbar {
+      width: 100%;
+      max-width: 480px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 0.85rem;
+    }
+    .topbar a {
+      color: #9fb3c8;
+      text-decoration: none;
+      padding: 4px 0;
+    }
+    .stats {
+      font-size: 1.15rem;
+      font-weight: 700;
+      text-align: center;
+      line-height: 1.25;
+    }
+    .info {
+      font-size: 0.9rem;
+      color: #9fb3c8;
+      min-height: 1.3em;
+      text-align: center;
+      line-height: 1.25;
+    }
+    canvas {
+      background: #1e2636;
+      border-radius: 6px;
+      display: block;
+      cursor: pointer;
+      flex-shrink: 0;
+      touch-action: none;
+      -webkit-tap-highlight-color: transparent;
+    }
+    .controls {
+      display: flex;
+      gap: 10px;
+      margin-top: 4px;
+      flex-wrap: wrap;
+      justify-content: center;
+      width: 100%;
+      max-width: 480px;
+    }
+    button {
+      border: none;
+      border-radius: 6px;
+      padding: 10px 14px;
+      font-size: 0.95rem;
+      font-weight: 700;
+      cursor: pointer;
+      color: #ffffff;
+      background: #2b3648;
+      flex: 1 1 auto;
+      min-width: 95px;
+      max-width: 150px;
+    }
+    button:active { opacity: 0.85; }
+    button.primary { background: #2e6f40; }
+  </style>
+</head>
+<body>
+  <div id="topbar" class="topbar">
+    <a href="../index.html">&larr; Games</a>
+    <span>Square Loop (OEIS A071984)</span>
+  </div>
+  <div id="stats" class="stats">Square Edges: 0 / 32  |  Swaps: 0</div>
+  <div id="info" class="info">Tap two numbers to swap them so adjacent sums are squares</div>
+  <canvas id="board"></canvas>
+  <div id="controls" class="controls">
+    <button id="btnReset" type="button">Reset</button>
+    <button id="btnCheck" type="button">Check</button>
+    <button id="btnNew" type="button" class="primary">New Game</button>
+  </div>
+
+  <script>
+    (function () {
+      const N = 32;
+
+      const topbar = document.getElementById("topbar");
+      const lblStats = document.getElementById("stats");
+      const lblInfo = document.getElementById("info");
+      const canvas = document.getElementById("board");
+      const ctx = canvas ? canvas.getContext("2d") : null;
+      const controls = document.getElementById("controls");
+      const btnReset = document.getElementById("btnReset");
+      const btnCheck = document.getElementById("btnCheck");
+      const btnNew = document.getElementById("btnNew");
+
+      if (!canvas || !ctx || !lblStats || !lblInfo) return;
+
+      function isSquare(x) {
+        if (x < 0) return false;
+        const r = Math.floor(Math.sqrt(x));
+        return r * r === x || (r + 1) * (r + 1) === x;
+      }
+
+      let ring = [];
+      let selectedIdx = null;
+      let swaps = 0;
+      let statusOverride = null;
+      let boardPx = 360;
+      let resizeRaf = null;
+
+      function initClockwiseOneToN() {
+        ring = Array.from({ length: N }, (_, i) => i + 1);
+        selectedIdx = null;
+        swaps = 0;
+        statusOverride = null;
+      }
+
+      function hasValidSet1ToN() {
+        if (ring.length !== N) return false;
+        const seen = Array(N + 1).fill(false);
+        for (let i = 0; i < N; i++) {
+          const v = ring[i];
+          if (!Number.isInteger(v) || v < 1 || v > N || seen[v]) return false;
+          seen[v] = true;
+        }
+        return true;
+      }
+
+      function evaluateLoop() {
+        const validSet = hasValidSet1ToN();
+        const edgeSquare = Array(N).fill(false);
+        let squareEdges = 0;
+
+        for (let i = 0; i < N; i++) {
+          const next = (i + 1) % N;
+          const ok = validSet && isSquare(ring[i] + ring[next]);
+          edgeSquare[i] = ok;
+          if (ok) squareEdges++;
+        }
+
+        const solved = validSet && squareEdges === N;
+        return { validSet, edgeSquare, squareEdges, solved };
+      }
+
+      function handleCheck() {
+        const { validSet, squareEdges, solved } = evaluateLoop();
+        if (!validSet) {
+          statusOverride = {
+            text: "Board must contain each integer 1\u201332 once",
+            color: "#fca5a5"
+          };
+        } else if (solved) {
+          statusOverride = {
+            text: "Solved! All 32 adjacent pairs sum to squares in " + swaps + " swaps",
+            color: "#50c878"
+          };
+        } else {
+          statusOverride = {
+            text: squareEdges + " of 32 adjacent pairs sum to a square (" + (N - squareEdges) + " remaining)",
+            color: "#9fb3c8"
+          };
+        }
+        render();
+      }
+
+      function newGame() {
+        initClockwiseOneToN();
+        render();
+      }
+
+      function resetBoard() {
+        initClockwiseOneToN();
+        render();
+      }
+
+      function getViewportSize() {
+        const vv = window.visualViewport;
+        const rawW = vv && typeof vv.width === "number" && vv.width > 0
+          ? vv.width
+          : (document.documentElement.clientWidth || window.innerWidth || 360);
+        const rawH = vv && typeof vv.height === "number" && vv.height > 0
+          ? vv.height
+          : (document.documentElement.clientHeight || window.innerHeight || 640);
+        return { w: Math.max(240, rawW), h: Math.max(320, rawH) };
+      }
+
+      function computeSize() {
+        const dpr = Math.min(Math.max(window.devicePixelRatio || 1, 1), 3);
+        const { w, h } = getViewportSize();
+
+        const uiHeight =
+          (topbar ? topbar.offsetHeight : 24) +
+          lblStats.offsetHeight +
+          lblInfo.offsetHeight +
+          (controls ? controls.offsetHeight : 44) +
+          54;
+
+        const availW = Math.max(220, Math.min(w - 24, 480));
+        const availH = Math.max(200, h - uiHeight);
+        boardPx = Math.max(220, Math.floor(Math.min(availW, availH, 420)));
+
+        canvas.style.width = boardPx + "px";
+        canvas.style.height = boardPx + "px";
+        canvas.width = Math.round(boardPx * dpr);
+        canvas.height = Math.round(boardPx * dpr);
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      }
+
+      function getLayout() {
+        const cx = boardPx / 2;
+        const cy = boardPx / 2;
+        const nodeRadius = Math.max(11, Math.min(18, Math.round(boardPx * 0.043)));
+        const ringRadius = Math.max(68, boardPx / 2 - nodeRadius - 14);
+        const coords = [];
+
+        for (let i = 0; i < N; i++) {
+          // Index 0 sits at top (12 o'clock) and progresses clockwise
+          const angle = -Math.PI / 2 + (2 * Math.PI * i) / N;
+          coords.push({
+            x: cx + ringRadius * Math.cos(angle),
+            y: cy + ringRadius * Math.sin(angle)
+          });
+        }
+
+        return { cx, cy, ringRadius, nodeRadius, coords };
+      }
+
+      function render() {
+        ctx.clearRect(0, 0, boardPx, boardPx);
+        const { cx, cy, nodeRadius, coords } = getLayout();
+        const { edgeSquare, squareEdges, solved } = evaluateLoop();
+
+        // Subtle inner guide ring
+        ctx.save();
+        ctx.beginPath();
+        ctx.arc(cx, cy, Math.max(28, boardPx * 0.14), 0, Math.PI * 2);
+        ctx.strokeStyle = "rgba(159, 179, 200, 0.12)";
+        ctx.lineWidth = 1;
+        ctx.stroke();
+
+        // Draw 32 ring edges between adjacent indices
+        for (let i = 0; i < N; i++) {
+          const next = (i + 1) % N;
+          const p1 = coords[i];
+          const p2 = coords[next];
+          const ok = edgeSquare[i];
+
+          ctx.beginPath();
+          ctx.moveTo(p1.x, p1.y);
+          ctx.lineTo(p2.x, p2.y);
+          ctx.strokeStyle = ok ? "#50c878" : "#3b4a63";
+          ctx.lineWidth = ok ? 2.6 : 1.6;
+          ctx.stroke();
+        }
+
+        // Draw 32 nodes
+        const fontPx = Math.max(10, Math.min(15, Math.round(nodeRadius * 0.85)));
+        for (let i = 0; i < N; i++) {
+          const pt = coords[i];
+          const val = ring[i];
+          const isSelected = selectedIdx === i;
+
+          let fill = "#28354a";
+          let stroke = "#4a5d7a";
+          let textColor = "#e6edf3";
+
+          if (solved) {
+            fill = "#2e6f40";
+            stroke = "#50c878";
+            textColor = "#ffffff";
+          } else if (isSelected) {
+            fill = "#215578";
+            stroke = "#4ea8de";
+            textColor = "#ffffff";
+          }
+
+          ctx.beginPath();
+          ctx.arc(pt.x, pt.y, nodeRadius, 0, Math.PI * 2);
+          ctx.fillStyle = fill;
+          ctx.fill();
+          ctx.lineWidth = isSelected ? 2.4 : 1.6;
+          ctx.strokeStyle = stroke;
+          ctx.stroke();
+
+          ctx.fillStyle = textColor;
+          ctx.font = "700 " + fontPx + "px -apple-system, BlinkMacSystemFont, \"Segoe UI\", Roboto, Helvetica, Arial, sans-serif";
+          ctx.textAlign = "center";
+          ctx.textBaseline = "middle";
+          ctx.fillText(String(val), pt.x, pt.y + 0.5);
+        }
+        ctx.restore();
+
+        lblStats.textContent = "Square Edges: " + squareEdges + " / " + N + "  |  Swaps: " + swaps;
+        lblStats.style.color = solved ? "#50c878" : "#e6edf3";
+
+        if (solved) {
+          lblInfo.textContent = "Solved! Valid 32-cycle square loop in " + swaps + " swaps";
+          lblInfo.style.color = "#50c878";
+        } else if (statusOverride) {
+          lblInfo.textContent = statusOverride.text;
+          lblInfo.style.color = statusOverride.color;
+        } else if (selectedIdx !== null) {
+          lblInfo.textContent = "Selected " + ring[selectedIdx] + " \u2014 tap another number to swap";
+          lblInfo.style.color = "#9fb3c8";
+        } else {
+          lblInfo.textContent = "Tap two numbers to swap them so adjacent sums are squares";
+          lblInfo.style.color = "#9fb3c8";
+        }
+      }
+
+      function getNodeAtPointer(e) {
+        const rect = canvas.getBoundingClientRect();
+        if (!rect.width || !rect.height) return null;
+
+        const x = ((e.clientX - rect.left) * boardPx) / rect.width;
+        const y = ((e.clientY - rect.top) * boardPx) / rect.height;
+        const { nodeRadius, coords } = getLayout();
+        const hitRadius = nodeRadius * 1.35;
+        const hitSq = hitRadius * hitRadius;
+
+        let bestIdx = null;
+        let bestDistSq = hitSq;
+
+        for (let i = 0; i < N; i++) {
+          const dx = x - coords[i].x;
+          const dy = y - coords[i].y;
+          const dSq = dx * dx + dy * dy;
+          if (dSq <= bestDistSq) {
+            bestDistSq = dSq;
+            bestIdx = i;
+          }
+        }
+        return bestIdx;
+      }
+
+      canvas.addEventListener("pointerdown", (e) => {
+        if (e.pointerType === "mouse" && e.button !== 0) return;
+        const idx = getNodeAtPointer(e);
+        if (idx === null) return;
+
+        statusOverride = null;
+
+        if (selectedIdx === null) {
+          selectedIdx = idx;
+        } else if (selectedIdx === idx) {
+          selectedIdx = null;
+        } else {
+          const tmp = ring[selectedIdx];
+          ring[selectedIdx] = ring[idx];
+          ring[idx] = tmp;
+          swaps++;
+          selectedIdx = null;
+        }
+
+        render();
+      });
+
+      if (btnReset) btnReset.addEventListener("click", resetBoard);
+      if (btnCheck) btnCheck.addEventListener("click", handleCheck);
+      if (btnNew) btnNew.addEventListener("click", newGame);
+
+      function scheduleResize() {
+        if (resizeRaf !== null) cancelAnimationFrame(resizeRaf);
+        resizeRaf = requestAnimationFrame(() => {
+          resizeRaf = null;
+          computeSize();
+          render();
+        });
+      }
+
+      window.addEventListener("resize", scheduleResize);
+      if (window.visualViewport) {
+        window.visualViewport.addEventListener("resize", scheduleResize);
+      }
+
+      initClockwiseOneToN();
+      computeSize();
+      render();
+    })();
+  </script>
+</body>
+</html>
