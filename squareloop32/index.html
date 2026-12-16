@@ -91,7 +91,7 @@
     <span>Square Loop (OEIS A071984)</span>
   </div>
   <div id="stats" class="stats">Square Edges: 0 / 32  |  Swaps: 0</div>
-  <div id="info" class="info">Tap two numbers to swap them so adjacent sums are squares</div>
+  <div id="info" class="info">Green edges = adjacent sums that are squares (9, 16, 25, 36...)</div>
   <canvas id="board"></canvas>
   <div id="controls" class="controls">
     <button id="btnReset" type="button">Reset</button>
@@ -115,17 +115,19 @@
 
       if (!canvas || !ctx || !lblStats || !lblInfo) return;
 
-      function isSquare(x) {
-        if (x < 0) return false;
+      function squareRootIfSquare(x) {
+        if (x < 0) return null;
         const r = Math.floor(Math.sqrt(x));
-        return r * r === x || (r + 1) * (r + 1) === x;
+        if (r * r === x) return r;
+        if ((r + 1) * (r + 1) === x) return r + 1;
+        return null;
       }
 
       let ring = [];
       let selectedIdx = null;
       let swaps = 0;
       let statusOverride = null;
-      let boardPx = 360;
+      let boardPx = 380;
       let resizeRaf = null;
 
       function initClockwiseOneToN() {
@@ -148,18 +150,45 @@
 
       function evaluateLoop() {
         const validSet = hasValidSet1ToN();
-        const edgeSquare = Array(N).fill(false);
+        const edgeSum = Array(N).fill(0);
+        const edgeSquareRoot = Array(N).fill(null);
+        const nodeHasSquareEdge = Array(N).fill(false);
         let squareEdges = 0;
 
         for (let i = 0; i < N; i++) {
           const next = (i + 1) % N;
-          const ok = validSet && isSquare(ring[i] + ring[next]);
-          edgeSquare[i] = ok;
-          if (ok) squareEdges++;
+          const sum = ring[i] + ring[next];
+          edgeSum[i] = sum;
+          const root = validSet ? squareRootIfSquare(sum) : null;
+          edgeSquareRoot[i] = root;
+          if (root !== null) {
+            squareEdges++;
+            nodeHasSquareEdge[i] = true;
+            nodeHasSquareEdge[next] = true;
+          }
         }
 
         const solved = validSet && squareEdges === N;
-        return { validSet, edgeSquare, squareEdges, solved };
+        return { validSet, edgeSum, edgeSquareRoot, nodeHasSquareEdge, squareEdges, solved };
+      }
+
+      function describeNode(idx, evalData) {
+        const prevIdx = (idx - 1 + N) % N;
+        const nextIdx = (idx + 1) % N;
+        const val = ring[idx];
+        const prevSum = ring[prevIdx] + val;
+        const nextSum = val + ring[nextIdx];
+        const prevRoot = evalData.edgeSquareRoot[prevIdx];
+        const nextRoot = evalData.edgeSquareRoot[idx];
+
+        const leftText = prevRoot !== null
+          ? (ring[prevIdx] + "+" + val + "=" + prevSum + " (" + prevRoot + "\u00b2)")
+          : (ring[prevIdx] + "+" + val + "=" + prevSum);
+        const rightText = nextRoot !== null
+          ? (val + "+" + ring[nextIdx] + "=" + nextSum + " (" + nextRoot + "\u00b2)")
+          : (val + "+" + ring[nextIdx] + "=" + nextSum);
+
+        return "Node " + val + ": " + leftText + " | " + rightText;
       }
 
       function handleCheck() {
@@ -171,13 +200,13 @@
           };
         } else if (solved) {
           statusOverride = {
-            text: "Solved! All 32 adjacent pairs sum to squares in " + swaps + " swaps",
+            text: "Solved! All 32 adjacent sums are squares in " + swaps + " swaps",
             color: "#50c878"
           };
         } else {
           statusOverride = {
-            text: squareEdges + " of 32 adjacent pairs sum to a square (" + (N - squareEdges) + " remaining)",
-            color: "#9fb3c8"
+            text: squareEdges + " of 32 adjacent sums are squares (" + (N - squareEdges) + " non-square)",
+            color: squareEdges > 0 ? "#86efac" : "#9fb3c8"
           };
         }
         render();
@@ -217,7 +246,7 @@
 
         const availW = Math.max(220, Math.min(w - 24, 480));
         const availH = Math.max(200, h - uiHeight);
-        boardPx = Math.max(220, Math.floor(Math.min(availW, availH, 420)));
+        boardPx = Math.max(230, Math.floor(Math.min(availW, availH, 430)));
 
         canvas.style.width = boardPx + "px";
         canvas.style.height = boardPx + "px";
@@ -229,12 +258,11 @@
       function getLayout() {
         const cx = boardPx / 2;
         const cy = boardPx / 2;
-        const nodeRadius = Math.max(11, Math.min(18, Math.round(boardPx * 0.043)));
-        const ringRadius = Math.max(68, boardPx / 2 - nodeRadius - 14);
+        const nodeRadius = Math.max(11, Math.min(18, Math.round(boardPx * 0.042)));
+        const ringRadius = Math.max(70, boardPx / 2 - nodeRadius - 14);
         const coords = [];
 
         for (let i = 0; i < N; i++) {
-          // Index 0 sits at top (12 o'clock) and progresses clockwise
           const angle = -Math.PI / 2 + (2 * Math.PI * i) / N;
           coords.push({
             x: cx + ringRadius * Math.cos(angle),
@@ -248,29 +276,74 @@
       function render() {
         ctx.clearRect(0, 0, boardPx, boardPx);
         const { cx, cy, nodeRadius, coords } = getLayout();
-        const { edgeSquare, squareEdges, solved } = evaluateLoop();
+        const evalData = evaluateLoop();
+        const { edgeSum, edgeSquareRoot, nodeHasSquareEdge, squareEdges, solved } = evalData;
 
-        // Subtle inner guide ring
         ctx.save();
+
+        // Center summary badge inside ring
         ctx.beginPath();
-        ctx.arc(cx, cy, Math.max(28, boardPx * 0.14), 0, Math.PI * 2);
-        ctx.strokeStyle = "rgba(159, 179, 200, 0.12)";
-        ctx.lineWidth = 1;
+        ctx.arc(cx, cy, Math.max(30, boardPx * 0.145), 0, Math.PI * 2);
+        ctx.fillStyle = solved ? "rgba(46, 111, 64, 0.25)" : "rgba(40, 53, 74, 0.45)";
+        ctx.fill();
+        ctx.strokeStyle = solved ? "rgba(80, 200, 120, 0.55)" : "rgba(159, 179, 200, 0.16)";
+        ctx.lineWidth = 1.2;
         ctx.stroke();
 
-        // Draw 32 ring edges between adjacent indices
+        ctx.fillStyle = solved ? "#50c878" : "#9fb3c8";
+        ctx.font = "700 " + Math.max(11, Math.round(boardPx * 0.036)) + "px -apple-system, BlinkMacSystemFont, \"Segoe UI\", Roboto, Helvetica, Arial, sans-serif";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText(squareEdges + "/32", cx, cy - 5);
+
+        ctx.fillStyle = "#7c93b2";
+        ctx.font = "600 " + Math.max(9, Math.round(boardPx * 0.023)) + "px -apple-system, BlinkMacSystemFont, \"Segoe UI\", Roboto, Helvetica, Arial, sans-serif";
+        ctx.fillText("SQUARES", cx, cy + 9);
+
+        // Draw 32 ring edges and highlight square-sum edges
+        const badgeFontPx = Math.max(8, Math.min(11, Math.round(nodeRadius * 0.62)));
         for (let i = 0; i < N; i++) {
           const next = (i + 1) % N;
           const p1 = coords[i];
           const p2 = coords[next];
-          const ok = edgeSquare[i];
+          const root = edgeSquareRoot[i];
+          const isSq = root !== null;
+
+          if (isSq) {
+            ctx.beginPath();
+            ctx.moveTo(p1.x, p1.y);
+            ctx.lineTo(p2.x, p2.y);
+            ctx.strokeStyle = "rgba(80, 200, 120, 0.28)";
+            ctx.lineWidth = 7;
+            ctx.stroke();
+          }
 
           ctx.beginPath();
           ctx.moveTo(p1.x, p1.y);
           ctx.lineTo(p2.x, p2.y);
-          ctx.strokeStyle = ok ? "#50c878" : "#3b4a63";
-          ctx.lineWidth = ok ? 2.6 : 1.6;
+          ctx.strokeStyle = isSq ? "#50c878" : "#3b4a63";
+          ctx.lineWidth = isSq ? 2.6 : 1.5;
           ctx.stroke();
+
+          if (isSq) {
+            const mx = (p1.x + p2.x) / 2;
+            const my = (p1.y + p2.y) / 2;
+            const rBadge = Math.max(7, Math.min(10, Math.round(nodeRadius * 0.56)));
+
+            ctx.beginPath();
+            ctx.arc(mx, my, rBadge, 0, Math.PI * 2);
+            ctx.fillStyle = "#173b26";
+            ctx.fill();
+            ctx.lineWidth = 1.4;
+            ctx.strokeStyle = "#50c878";
+            ctx.stroke();
+
+            ctx.fillStyle = "#86efac";
+            ctx.font = "700 " + badgeFontPx + "px -apple-system, BlinkMacSystemFont, \"Segoe UI\", Roboto, Helvetica, Arial, sans-serif";
+            ctx.textAlign = "center";
+            ctx.textBaseline = "middle";
+            ctx.fillText(String(edgeSum[i]), mx, my + 0.5);
+          }
         }
 
         // Draw 32 nodes
@@ -279,6 +352,7 @@
           const pt = coords[i];
           const val = ring[i];
           const isSelected = selectedIdx === i;
+          const hasSq = nodeHasSquareEdge[i];
 
           let fill = "#28354a";
           let stroke = "#4a5d7a";
@@ -292,13 +366,17 @@
             fill = "#215578";
             stroke = "#4ea8de";
             textColor = "#ffffff";
+          } else if (hasSq) {
+            fill = "#1c3329";
+            stroke = "#50c878";
+            textColor = "#dcfce7";
           }
 
           ctx.beginPath();
           ctx.arc(pt.x, pt.y, nodeRadius, 0, Math.PI * 2);
           ctx.fillStyle = fill;
           ctx.fill();
-          ctx.lineWidth = isSelected ? 2.4 : 1.6;
+          ctx.lineWidth = isSelected ? 2.4 : (hasSq ? 2.0 : 1.5);
           ctx.strokeStyle = stroke;
           ctx.stroke();
 
@@ -308,22 +386,23 @@
           ctx.textBaseline = "middle";
           ctx.fillText(String(val), pt.x, pt.y + 0.5);
         }
+
         ctx.restore();
 
         lblStats.textContent = "Square Edges: " + squareEdges + " / " + N + "  |  Swaps: " + swaps;
         lblStats.style.color = solved ? "#50c878" : "#e6edf3";
 
         if (solved) {
-          lblInfo.textContent = "Solved! Valid 32-cycle square loop in " + swaps + " swaps";
+          lblInfo.textContent = "Solved! All 32 adjacent pairs sum to squares in " + swaps + " swaps";
           lblInfo.style.color = "#50c878";
         } else if (statusOverride) {
           lblInfo.textContent = statusOverride.text;
           lblInfo.style.color = statusOverride.color;
         } else if (selectedIdx !== null) {
-          lblInfo.textContent = "Selected " + ring[selectedIdx] + " \u2014 tap another number to swap";
+          lblInfo.textContent = describeNode(selectedIdx, evalData);
           lblInfo.style.color = "#9fb3c8";
         } else {
-          lblInfo.textContent = "Tap two numbers to swap them so adjacent sums are squares";
+          lblInfo.textContent = "Green edges = adjacent sums that are squares (9, 16, 25, 36...)";
           lblInfo.style.color = "#9fb3c8";
         }
       }
