@@ -2,167 +2,103 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <title>Logic &amp; Probability Games</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Games</title>
   <style>
-    *, *::before, *::after {
-      box-sizing: border-box;
-      margin: 0;
-      padding: 0;
-    }
-
-    html {
-      min-height: 100svh;
-      background-color: #141923;
-      color: #e6edf3;
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
-      -webkit-text-size-adjust: 100%;
-    }
-
+    * { box-sizing: border-box; margin: 0; padding: 0; }
     body {
-      min-height: 100svh;
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      padding: max(16px, env(safe-area-inset-top)) 14px max(24px, env(safe-area-inset-bottom));
-      overflow-x: clip;
-      touch-action: manipulation;
+      background: #141923;
+      color: #e6edf3;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      padding: 20px 16px;
     }
-
-    .wrap {
-      width: 100%;
-      max-width: 640px;
+    .container {
+      max-width: 520px;
+      margin: 0 auto;
     }
-
-    .page-header {
+    h1 {
+      font-size: 1.4rem;
       text-align: center;
       margin-bottom: 18px;
     }
-
-    .page-header h1 {
-      font-size: clamp(1.35rem, 5vw, 1.7rem);
-      font-weight: 800;
-      letter-spacing: -0.02em;
-      line-height: 1.2;
-      margin-bottom: 6px;
-    }
-
-    .page-header p {
-      font-size: clamp(0.85rem, 3.5vw, 0.95rem);
-      color: #9fb3c8;
-      line-height: 1.4;
-    }
-
-    .game-list {
-      display: grid;
-      grid-template-columns: 1fr;
-      gap: 12px;
-    }
-
-    @media (min-width: 560px) {
-      .game-list {
-        grid-template-columns: repeat(2, minmax(0, 1fr));
-        gap: 14px;
-      }
-
-      .game-card:last-child:nth-child(odd) {
-        grid-column: 1 / -1;
-      }
-    }
-
-    .game-card {
+    .cards {
       display: flex;
       flex-direction: column;
-      justify-content: space-between;
-      gap: 8px;
-      min-width: 0;
-      background-color: #1e2636;
+      gap: 10px;
+    }
+    a.card {
+      display: block;
+      background: #1e2636;
       border: 1px solid #2b3648;
-      border-radius: 10px;
+      border-radius: 8px;
       padding: 14px 16px;
       color: #e6edf3;
       text-decoration: none;
-      -webkit-tap-highlight-color: transparent;
     }
-
-    .game-card:hover,
-    .game-card:focus-visible {
+    a.card:hover, a.card:active {
       border-color: #4ea8de;
-      background-color: #242e42;
-      outline: none;
+      background: #242e42;
     }
-
-    .game-card:active {
-      background-color: #29354c;
-    }
-
-    .card-top {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 10px;
-    }
-
-    .game-title {
+    .title {
+      font-weight: 700;
       font-size: 1rem;
-      font-weight: 700;
-      line-height: 1.25;
+      margin-bottom: 4px;
     }
-
-    .game-tag {
-      font-size: 0.7rem;
-      font-weight: 700;
-      text-transform: uppercase;
-      letter-spacing: 0.05em;
-      color: #50c878;
-      background-color: rgba(80, 200, 120, 0.14);
-      border: 1px solid rgba(80, 200, 120, 0.35);
-      border-radius: 999px;
-      padding: 2px 8px;
-      flex-shrink: 0;
-    }
-
-    .game-desc {
-      font-size: 0.86rem;
+    .desc {
+      font-size: 0.85rem;
       color: #9fb3c8;
-      line-height: 1.4;
-    }
-
-    .page-footer {
-      margin-top: 22px;
-      text-align: center;
-      font-size: 0.82rem;
-      color: #7c93b2;
-    }
-
-    .page-footer a {
-      color: #9fb3c8;
-      text-decoration: none;
-      padding: 6px 8px;
-      display: inline-block;
-    }
-
-    .page-footer a:hover {
-      text-decoration: underline;
     }
   </style>
 </head>
 <body>
-  <div class="wrap">
-    <header class="page-header">
-      <h1>Logic &amp; Probability Games</h1>
-      <p>Standalone HTML5 Canvas puzzles for mobile and desktop</p>
-    </header>
-
-    <main class="game-list">
-      <a class="game-card" href="assignment/index.html">
-        <div class="card-top">
-          <span class="game-title">5&times;5 Assignment</span>
-          <span class="game-tag">Live</span>
-        </div>
-        <p class="game-desc">Select one entry per row and column to reach the minimum assignment sum.</p>
+  <div class="container">
+    <h1>Logic &amp; Probability Games</h1>
+    <div class="cards">
+      <a class="card" href="assignment/index.html">
+        <div class="title">5&times;5 Assignment</div>
+        <div class="desc">Select one entry per row and column for the minimum sum.</div>
       </a>
-
-      <a class="game-card" href="coupon/index.html">
-        <div class="card-top">
-          
+      <a class="card" href="coupon/index.html">
+        <div class="title">Coupon Collector (d6)</div>
+        <div class="desc">Roll a die until all six faces appear.</div>
+      </a>
+      <a class="card" href="memory/index.html">
+        <div class="title">5&times;4 Memory</div>
+        <div class="desc">Match all ten number pairs in as few moves as possible.</div>
+      </a>
+      <a class="card" href="flytrap/index.html">
+        <div class="title">Pentagon Flytrap Walk</div>
+        <div class="desc">Step around a 5-cycle coin walk until reaching vertex 0.</div>
+      </a>
+      <a class="card" href="lightsout/index.html">
+        <div class="title">3&times;3 Lights Out</div>
+        <div class="desc">Toggle orthogonal crosses to turn off all nine lights.</div>
+      </a>
+      <a class="card" href="nosquares/index.html">
+        <div class="title">5&times;5 No Squares</div>
+        <div class="desc">Place up to 17 tokens with no axis-aligned square.</div>
+      </a>
+      <a class="card" href="no3inline/index.html">
+        <div class="title">6&times;6 No Three in a Line</div>
+        <div class="desc">Place 12 tokens with no three collinear.</div>
+      </a>
+      <a class="card" href="slide15/index.html">
+        <div class="title">15-Puzzle</div>
+        <div class="desc">Slide tiles 1&ndash;15 into order.</div>
+      </a>
+      <a class="card" href="hitori/index.html">
+        <div class="title">6&times;6 Hitori</div>
+        <div class="desc">Shade cells with no row/column duplicates and connected open cells.</div>
+      </a>
+      <a class="card" href="primes5x5/index.html">
+        <div class="title">5&times;5 Prime Finder</div>
+        <div class="desc">Mark all 10 three-digit primes on a 5&times;5 grid.</div>
+      </a>
+      <a class="card" href="squareloop32/index.html">
+        <div class="title">Square Loop (32)</div>
+        <div class="desc">Order 1&ndash;32 clockwise so adjacent sums are squares.</div>
+      </a>
+    </div>
+  </div>
+</body>
+</html>
