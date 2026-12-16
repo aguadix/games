@@ -91,7 +91,7 @@
     <span>5&times;5 Prime Finder</span>
   </div>
   <div id="stats" class="stats">Marked: 0  |  False: &ndash;</div>
-  <div id="info" class="info">Mark all 3-digit prime numbers (100&ndash;999) on the grid</div>
+  <div id="info" class="info">Mark all 3-digit primes (no evens or multiples of 5)</div>
   <canvas id="board"></canvas>
   <div id="controls" class="controls">
     <button id="btnClear" type="button">Clear</button>
@@ -131,20 +131,14 @@
       }
 
       const PRIMES_3D = [];
-      const TRICKY_COMPOSITES_3D = [];
-      const OTHER_COMPOSITES_3D = [];
+      const NON_TRIVIAL_COMPOSITES_3D = [];
 
-      for (let n = 100; n <= 999; n++) {
+      for (let n = 101; n <= 999; n += 2) {
+        if (n % 5 === 0) continue;
         if (isPrimeArr[n]) {
           PRIMES_3D.push(n);
-        } else if (
-          n % 2 !== 0 &&
-          n % 5 !== 0 &&
-          (n % 7 === 0 || n % 11 === 0 || n % 13 === 0 || n % 17 === 0 || n % 19 === 0)
-        ) {
-          TRICKY_COMPOSITES_3D.push(n);
         } else {
-          OTHER_COMPOSITES_3D.push(n);
+          NON_TRIVIAL_COMPOSITES_3D.push(n);
         }
       }
 
@@ -181,13 +175,15 @@
       function newGame() {
         const used = new Set();
         const primeCount = 5 + Math.floor(Math.random() * 4); // 5 to 8 primes
-        const trickyCount = Math.min(6 + Math.floor(Math.random() * 4), TOTAL - primeCount);
-        const otherCount = TOTAL - primeCount - trickyCount;
+        const compositeCount = TOTAL - primeCount;
 
         const chosen = [];
-        for (let i = 0; i < primeCount; i++) chosen.push(pickRandom(PRIMES_3D, used));
-        for (let i = 0; i < trickyCount; i++) chosen.push(pickRandom(TRICKY_COMPOSITES_3D, used));
-        for (let i = 0; i < otherCount; i++) chosen.push(pickRandom(OTHER_COMPOSITES_3D, used));
+        for (let i = 0; i < primeCount; i++) {
+          chosen.push(pickRandom(PRIMES_3D, used));
+        }
+        for (let i = 0; i < compositeCount; i++) {
+          chosen.push(pickRandom(NON_TRIVIAL_COMPOSITES_3D, used));
+        }
 
         shuffleInPlace(chosen);
         grid = chosen;
@@ -333,7 +329,7 @@
           lblInfo.textContent = statusOverride.text;
           lblInfo.style.color = statusOverride.color;
         } else {
-          lblInfo.textContent = "Mark all 3-digit prime numbers (100\u2013999) on the grid";
+          lblInfo.textContent = "Mark all 3-digit primes (no evens or multiples of 5)";
           lblInfo.style.color = "#9fb3c8";
         }
       }
