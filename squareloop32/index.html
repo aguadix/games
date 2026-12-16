@@ -62,17 +62,16 @@
     button {
       border: none;
       border-radius: 6px;
-      padding: 10px 16px;
+      padding: 10px 18px;
       font-size: 0.95rem;
       font-weight: 700;
       cursor: pointer;
       color: #ffffff;
       background: #2b3648;
-      flex: 1;
-      max-width: 160px;
+      min-width: 140px;
+      max-width: 220px;
     }
     button:active { opacity: 0.85; }
-    button.primary { background: #2e6f40; }
   </style>
 </head>
 <body>
@@ -85,7 +84,6 @@
   <canvas id="board"></canvas>
   <div class="controls">
     <button id="btnReset" type="button">Reset</button>
-    <button id="btnCheck" type="button" class="primary">Check</button>
   </div>
 
   <script>
@@ -96,12 +94,10 @@
       const canvas = document.getElementById("board");
       const ctx = canvas.getContext("2d");
       const btnReset = document.getElementById("btnReset");
-      const btnCheck = document.getElementById("btnCheck");
 
       let ring = [];
       let selected = null;
       let swaps = 0;
-      let message = null;
       let size = 360;
 
       function isSquare(n) {
@@ -115,7 +111,6 @@
         for (let i = 1; i <= N; i++) ring.push(i);
         selected = null;
         swaps = 0;
-        message = null;
         render();
       }
 
@@ -130,6 +125,24 @@
           if (ok) count++;
         }
         return { flags, count };
+      }
+
+      function getPartnersForSelected() {
+        const partnerMap = Array(N).fill(null);
+        const labels = [];
+        if (selected === null || selected < 0 || selected >= N) {
+          return { partnerMap, labels };
+        }
+        const base = ring[selected];
+        for (let j = 0; j < N; j++) {
+          if (j === selected) continue;
+          const sum = base + ring[j];
+          if (isSquare(sum)) {
+            partnerMap[j] = sum;
+            labels.push(ring[j] + " (" + sum + ")");
+          }
+        }
+        return { partnerMap, labels };
       }
 
       function resizeCanvas() {
@@ -166,6 +179,7 @@
         ctx.clearRect(0, 0, size, size);
         const pts = getNodes();
         const { flags, count } = getEdgeFlags();
+        const { partnerMap, labels } = getPartnersForSelected();
         const solved = count === N;
 
         const hasSqEdge = Array(N).fill(false);
@@ -198,6 +212,7 @@
         for (let i = 0; i < N; i++) {
           const p = pts[i];
           const isSel = selected === i;
+          const isPartner = !isSel && partnerMap[i] !== null;
           const isSq = hasSqEdge[i];
 
           ctx.beginPath();
@@ -208,6 +223,9 @@
           } else if (isSel) {
             ctx.fillStyle = "#215578";
             ctx.strokeStyle = "#4ea8de";
+          } else if (isPartner) {
+            ctx.fillStyle = "#3b2f16";
+            ctx.strokeStyle = "#fbbf24";
           } else if (isSq) {
             ctx.fillStyle = "#1b3628";
             ctx.strokeStyle = "#50c878";
@@ -216,7 +234,7 @@
             ctx.strokeStyle = "#4a5d7a";
           }
           ctx.fill();
-          ctx.lineWidth = isSel || isSq ? 2.2 : 1.5;
+          ctx.lineWidth = isSel || isPartner || isSq ? 2.2 : 1.5;
           ctx.stroke();
 
           ctx.fillStyle = "#ffffff";
@@ -227,70 +245,5 @@
         lblStats.style.color = solved ? "#50c878" : "#e6edf3";
 
         if (solved) {
-          lblInfo.textContent = "Solved! All 32 adjacent sums are squares.";
-          lblInfo.style.color = "#50c878";
-        } else if (message) {
-          lblInfo.textContent = message.text;
-          lblInfo.style.color = message.color;
-        } else if (selected !== null) {
-          lblInfo.textContent = "Selected " + ring[selected] + " \u2014 tap another node to swap.";
-          lblInfo.style.color = "#9fb3c8";
-        } else {
-          lblInfo.textContent = "Tap two numbers to swap. Green edges = square sums.";
-          lblInfo.style.color = "#9fb3c8";
-        }
-      }
-
-      canvas.addEventListener("pointerdown", function (e) {
-        const rect = canvas.getBoundingClientRect();
-        if (!rect.width || !rect.height) return;
-        const x = ((e.clientX - rect.left) * size) / rect.width;
-        const y = ((e.clientY - rect.top) * size) / rect.height;
-        const pts = getNodes();
-
-        let hit = null;
-        let best = (pts[0].r * 1.4) * (pts[0].r * 1.4);
-        for (let i = 0; i < N; i++) {
-          const dx = x - pts[i].x;
-          const dy = y - pts[i].y;
-          const d2 = dx * dx + dy * dy;
-          if (d2 <= best) {
-            best = d2;
-            hit = i;
-          }
-        }
-        if (hit === null) return;
-
-        message = null;
-        if (selected === null) {
-          selected = hit;
-        } else if (selected === hit) {
-          selected = null;
-        } else {
-          const tmp = ring[selected];
-          ring[selected] = ring[hit];
-          ring[hit] = tmp;
-          swaps++;
-          selected = null;
-        }
-        render();
-      });
-
-      btnReset.addEventListener("click", resetRing);
-      btnCheck.addEventListener("click", function () {
-        const { count } = getEdgeFlags();
-        if (count === N) {
-          message = { text: "Solved! All 32 adjacent pairs sum to squares.", color: "#50c878" };
-        } else {
-          message = { text: count + " of 32 adjacent pairs sum to a square.", color: "#9fb3c8" };
-        }
-        render();
-      });
-
-      window.addEventListener("resize", resizeCanvas);
-      resetRing();
-      resizeCanvas();
-    })();
-  </script>
-</body>
-</html>
+          lblInfo.textContent = "Solved! All 32 adjacent sums are squares in " + swaps + " swaps.";
+          lblInfo.style.color = "#
