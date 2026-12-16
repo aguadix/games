@@ -172,23 +172,32 @@
         return { validSet, edgeSum, edgeSquareRoot, nodeHasSquareEdge, squareEdges, solved };
       }
 
-      function describeNode(idx, evalData) {
-        const prevIdx = (idx - 1 + N) % N;
-        const nextIdx = (idx + 1) % N;
+      function getPartnerMapForSelected() {
+        const partnerSq = Array(N).fill(null);
+        if (selectedIdx === null || selectedIdx < 0 || selectedIdx >= N) {
+          return { partnerSq, labels: [] };
+        }
+        const baseVal = ring[selectedIdx];
+        const labels = [];
+
+        for (let j = 0; j < N; j++) {
+          if (j === selectedIdx) continue;
+          const sum = baseVal + ring[j];
+          const root = squareRootIfSquare(sum);
+          if (root !== null) {
+            partnerSq[j] = sum;
+            labels.push(ring[j] + " (" + sum + ")");
+          }
+        }
+        return { partnerSq, labels };
+      }
+
+      function describeNode(idx, partnerLabels) {
         const val = ring[idx];
-        const prevSum = ring[prevIdx] + val;
-        const nextSum = val + ring[nextIdx];
-        const prevRoot = evalData.edgeSquareRoot[prevIdx];
-        const nextRoot = evalData.edgeSquareRoot[idx];
-
-        const leftText = prevRoot !== null
-          ? (ring[prevIdx] + "+" + val + "=" + prevSum + " (" + prevRoot + "\u00b2)")
-          : (ring[prevIdx] + "+" + val + "=" + prevSum);
-        const rightText = nextRoot !== null
-          ? (val + "+" + ring[nextIdx] + "=" + nextSum + " (" + nextRoot + "\u00b2)")
-          : (val + "+" + ring[nextIdx] + "=" + nextSum);
-
-        return "Node " + val + ": " + leftText + " | " + rightText;
+        if (partnerLabels.length === 0) {
+          return "Node " + val + " has no square-sum partners on ring";
+        }
+        return "Node " + val + " square partners: " + partnerLabels.join(", ");
       }
 
       function handleCheck() {
@@ -278,6 +287,7 @@
         const { cx, cy, nodeRadius, coords } = getLayout();
         const evalData = evaluateLoop();
         const { edgeSum, edgeSquareRoot, nodeHasSquareEdge, squareEdges, solved } = evalData;
+        const { partnerSq, labels: partnerLabels } = getPartnerMapForSelected();
 
         ctx.save();
 
@@ -352,7 +362,16 @@
           const pt = coords[i];
           const val = ring[i];
           const isSelected = selectedIdx === i;
+          const isPartner = !isSelected && partnerSq[i] !== null;
           const hasSq = nodeHasSquareEdge[i];
+
+          if (isPartner) {
+            ctx.beginPath();
+            ctx.arc(pt.x, pt.y, nodeRadius + 3.5, 0, Math.PI * 2);
+            ctx.strokeStyle = "rgba(251, 191, 36, 0.55)";
+            ctx.lineWidth = 1.6;
+            ctx.stroke();
+          }
 
           let fill = "#28354a";
           let stroke = "#4a5d7a";
@@ -366,6 +385,10 @@
             fill = "#215578";
             stroke = "#4ea8de";
             textColor = "#ffffff";
+          } else if (isPartner) {
+            fill = "#3b2f16";
+            stroke = "#fbbf24";
+            textColor = "#fef3c7";
           } else if (hasSq) {
             fill = "#1c3329";
             stroke = "#50c878";
@@ -376,7 +399,7 @@
           ctx.arc(pt.x, pt.y, nodeRadius, 0, Math.PI * 2);
           ctx.fillStyle = fill;
           ctx.fill();
-          ctx.lineWidth = isSelected ? 2.4 : (hasSq ? 2.0 : 1.5);
+          ctx.lineWidth = isSelected ? 2.4 : (isPartner ? 2.1 : (hasSq ? 2.0 : 1.5));
           ctx.strokeStyle = stroke;
           ctx.stroke();
 
@@ -399,8 +422,8 @@
           lblInfo.textContent = statusOverride.text;
           lblInfo.style.color = statusOverride.color;
         } else if (selectedIdx !== null) {
-          lblInfo.textContent = describeNode(selectedIdx, evalData);
-          lblInfo.style.color = "#9fb3c8";
+          lblInfo.textContent = describeNode(selectedIdx, partnerLabels);
+          lblInfo.style.color = "#fde68a";
         } else {
           lblInfo.textContent = "Green edges = adjacent sums that are squares (9, 16, 25, 36...)";
           lblInfo.style.color = "#9fb3c8";
