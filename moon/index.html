@@ -140,7 +140,7 @@
       <span class="subtitle">Granada, Spain (37.1773° N, 3.5986° W)</span>
     </div>
 
-    <div class="timestamp" id="currentTime">-</div>
+    <div class="timestamp" id="currentTime">Waiting for script...</div>
 
     <div class="canvas-wrap">
       <canvas id="moonCanvas" width="600" height="600"></canvas>
@@ -186,38 +186,3 @@
           <button type="button" class="help-btn" data-help="altAzHelp" aria-expanded="false" aria-label="Help for Altitude and Azimuth">?</button>
         </div>
         <strong id="altAzVal">-</strong>
-        <div class="help-box" id="altAzHelp">
-          Altitude is angle above or below Granada's horizon; azimuth is compass bearing clockwise from North (N 0°, E 90°, S 180°, W 270°) with the matching compass sector in parentheses.
-        </div>
-      </div>
-
-      <div class="stat">
-        <div class="stat-top">
-          <span>Horizon Status</span>
-          <button type="button" class="help-btn" data-help="horizonRingHelp" aria-expanded="false" aria-label="Help for Horizon Status">?</button>
-        </div>
-        <strong id="horizonVal">-</strong>
-        <div class="help-box" id="horizonRingHelp">
-          Summarizes whether the Moon is currently above (blue ring, altitude 0° or higher) or below (red ring, altitude below 0°) Granada's theoretical flat horizon. Local hills or Sierra Nevada can also block low elevations.
-        </div>
-      </div>
-
-      <div class="stat">
-        <div class="stat-top">
-          <span>Parallactic Tilt</span>
-          <button type="button" class="help-btn" data-help="tiltHelp" aria-expanded="false" aria-label="Help for Parallactic Tilt">?</button>
-        </div>
-        <strong id="tiltVal">-</strong>
-        <div class="help-box" id="tiltHelp">
-          Rotation angle of the bright limb and terminator in Granada's local sky frame, combining parallactic angle with waxing/waning orientation.
-        </div>
-      </div>
-
-      <div class="stat">
-        <div class="stat-top">
-          <span>Moonrise (Today)</span>
-          <button type="button" class="help-btn" data-help="riseHelp" aria-expanded="false" aria-label="Help for Moonrise">?</button>
-        </div>
-        <strong id="riseVal">-</strong>
-        <div class="help-box" id="riseHelp">
-          Approximate Granada local time (Europe/Madrid) today when the Moon's upper limb rises past -0.57° altitude. Shows "None today" if the next rise occurs after
