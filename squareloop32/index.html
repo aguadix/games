@@ -63,16 +63,21 @@
     button {
       border: none;
       border-radius: 6px;
-      padding: 10px 18px;
+      padding: 10px 14px;
       font-size: 0.95rem;
       font-weight: 700;
       cursor: pointer;
       color: #ffffff;
       background: #2b3648;
-      min-width: 140px;
-      max-width: 220px;
+      flex: 1 1 0;
+      max-width: 150px;
     }
-    button:active { opacity: 0.85; }
+    button:active:not(:disabled) { opacity: 0.85; }
+    button:disabled {
+      opacity: 0.42;
+      cursor: default;
+    }
+    button.save-btn { background: #215578; }
   </style>
 </head>
 <body>
@@ -85,6 +90,8 @@
   <canvas id="board"></canvas>
   <div id="controls" class="controls">
     <button id="btnReset" type="button">Reset</button>
+    <button id="btnSave" type="button" class="save-btn">Save</button>
+    <button id="btnRestore" type="button" disabled>Restore</button>
   </div>
 
   <script>
@@ -97,12 +104,16 @@
       const ctx = canvas ? canvas.getContext("2d") : null;
       const controls = document.getElementById("controls");
       const btnReset = document.getElementById("btnReset");
+      const btnSave = document.getElementById("btnSave");
+      const btnRestore = document.getElementById("btnRestore");
 
-      if (!canvas || !ctx || !lblStats || !lblInfo || !btnReset) return;
+      if (!canvas || !ctx || !lblStats || !lblInfo || !btnReset || !btnSave || !btnRestore) return;
 
       let ring = [];
       let selected = null;
       let swaps = 0;
+      let checkpoint = null;
+      let flashNote = null;
       let size = 360;
 
       function isSquare(n) {
@@ -111,11 +122,16 @@
         return r * r === n;
       }
 
+      function updateCheckpointButton() {
+        btnRestore.disabled = checkpoint === null;
+      }
+
       function resetRing() {
         ring = [];
         for (let i = 1; i <= N; i++) ring.push(i);
         selected = null;
         swaps = 0;
+        flashNote = null;
         render();
       }
 
@@ -148,6 +164,28 @@
           }
         }
         return { partnerMap, labels };
+      }
+
+      function saveCheckpoint() {
+        const { count } = getEdgeFlags();
+        checkpoint = {
+          ring: ring.slice(),
+          swaps: swaps,
+          edges: count
+        };
+        selected = null;
+        flashNote = "Checkpoint saved (" + count + "/32 square edges, " + swaps + " swaps).";
+        updateCheckpointButton();
+        render();
+      }
+
+      function restoreCheckpoint() {
+        if (!checkpoint) return;
+        ring = checkpoint.ring.slice();
+        swaps = checkpoint.swaps;
+        selected = null;
+        flashNote = "Checkpoint restored (" + checkpoint.edges + "/32 square edges, " + swaps + " swaps).";
+        render();
       }
 
       function getViewportDims() {
@@ -264,6 +302,9 @@
         if (solved) {
           lblInfo.textContent = "Solved! All 32 adjacent sums are squares in " + swaps + " swaps.";
           lblInfo.style.color = "#50c878";
+        } else if (flashNote) {
+          lblInfo.textContent = flashNote;
+          lblInfo.style.color = "#7dd3fc";
         } else if (selected !== null) {
           lblInfo.textContent = labels.length > 0
             ? ("Node " + ring[selected] + " square partners: " + labels.join(", "))
@@ -296,6 +337,7 @@
         }
         if (hit === null) return;
 
+        flashNote = null;
         if (selected === null) {
           selected = hit;
         } else if (selected === hit) {
@@ -311,11 +353,14 @@
       });
 
       btnReset.addEventListener("click", resetRing);
+      btnSave.addEventListener("click", saveCheckpoint);
+      btnRestore.addEventListener("click", restoreCheckpoint);
       window.addEventListener("resize", resizeCanvas);
       if (window.visualViewport) {
         window.visualViewport.addEventListener("resize", resizeCanvas);
       }
 
+      updateCheckpointButton();
       resetRing();
       resizeCanvas();
     })();
