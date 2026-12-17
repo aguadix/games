@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#0b0f17" />
   <meta name="mobile-web-app-capable" content="yes" />
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 192 192'%3E%3Crect width='192' height='192' rx='40' fill='%230b0f17'/%3E%3Ccircle cx='96' cy='96' r='60' fill='%23171c26'/%3E%3Cpath d='M96 36 A60 60 0 1 0 96 156 A42 60 0 1 1 96 36 Z' fill='%23e6edf7'/%3E%3C/svg%3E" />
-  <title>Moon Phase Visualizer — Granada, Spain</title>
+  <title>Moon Phase Visualizer - Granada, Spain</title>
   <style>
     :root {
       --bg: #0b0f17;
@@ -44,15 +44,8 @@
       align-items: baseline;
       gap: 0.5rem;
     }
-    h1 {
-      margin: 0;
-      font-size: 1.35rem;
-      font-weight: 600;
-    }
-    .subtitle {
-      color: var(--accent);
-      font-size: 0.9rem;
-    }
+    h1 { margin: 0; font-size: 1.35rem; font-weight: 600; }
+    .subtitle { color: var(--accent); font-size: 0.9rem; }
     .timestamp {
       font-size: 0.88rem;
       line-height: 1.5;
@@ -63,11 +56,7 @@
       padding: 0.65rem 0.8rem;
       white-space: pre-line;
     }
-    .canvas-wrap {
-      display: flex;
-      justify-content: center;
-      padding: 0.25rem 0;
-    }
+    .canvas-wrap { display: flex; justify-content: center; padding: 0.25rem 0; }
     canvas {
       width: 100%;
       max-width: 260px;
@@ -82,9 +71,7 @@
       gap: 0.75rem;
       font-size: 0.92rem;
     }
-    @media (max-width: 520px) {
-      .stats { grid-template-columns: 1fr; }
-    }
+    @media (max-width: 520px) { .stats { grid-template-columns: 1fr; } }
     .stat {
       background: #0d131d;
       border: 1px solid var(--border);
@@ -93,16 +80,8 @@
       display: grid;
       gap: 0.25rem;
     }
-    .stat-top {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      gap: 0.5rem;
-    }
-    .stat span {
-      color: var(--muted);
-      font-size: 0.76rem;
-    }
+    .stat-top { display: flex; justify-content: space-between; align-items: center; gap: 0.5rem; }
+    .stat span { color: var(--muted); font-size: 0.76rem; }
     .help-btn {
       font: inherit;
       font-size: 0.72rem;
@@ -115,10 +94,7 @@
       cursor: pointer;
       flex-shrink: 0;
     }
-    .help-btn:hover,
-    .help-btn[aria-expanded="true"] {
-      background: #233652;
-    }
+    .help-btn:hover, .help-btn[aria-expanded="true"] { background: #233652; }
     .help-box {
       display: none;
       font-size: 0.78rem;
@@ -128,16 +104,14 @@
       padding-top: 0.4rem;
       margin-top: 0.15rem;
     }
-    .help-box.open {
-      display: block;
-    }
+    .help-box.open { display: block; }
   </style>
 </head>
 <body>
   <main class="app">
     <div class="header">
       <h1>Moon Phase Visualizer</h1>
-      <span class="subtitle">Granada, Spain (37.1773° N, 3.5986° W)</span>
+      <span class="subtitle">Granada, Spain (37.1773&deg; N, 3.5986&deg; W)</span>
     </div>
 
     <div class="timestamp" id="currentTime">Waiting for script...</div>
@@ -154,7 +128,7 @@
         </div>
         <strong id="phaseName">-</strong>
         <div class="help-box" id="phaseHelp">
-          Named stage of the ~29.53-day lunar cycle based on Sun-Moon elongation (0° New, 90° First Quarter, 180° Full, 270° Third Quarter).
+          Named stage of the ~29.53-day lunar cycle based on Sun-Moon elongation (0&deg; New, 90&deg; First Quarter, 180&deg; Full, 270&deg; Third Quarter).
         </div>
       </div>
 
@@ -186,3 +160,200 @@
           <button type="button" class="help-btn" data-help="altAzHelp" aria-expanded="false" aria-label="Help for Altitude and Azimuth">?</button>
         </div>
         <strong id="altAzVal">-</strong>
+        <div class="help-box" id="altAzHelp">
+          Altitude is angle above or below Granada's horizon; azimuth is compass bearing clockwise from North (N 0&deg;, E 90&deg;, S 180&deg;, W 270&deg;) with the matching compass sector in parentheses.
+        </div>
+      </div>
+
+      <div class="stat">
+        <div class="stat-top">
+          <span>Horizon Status</span>
+          <button type="button" class="help-btn" data-help="horizonRingHelp" aria-expanded="false" aria-label="Help for Horizon Status">?</button>
+        </div>
+        <strong id="horizonVal">-</strong>
+        <div class="help-box" id="horizonRingHelp">
+          Summarizes whether the Moon is currently above (blue ring, altitude 0&deg; or higher) or below (red ring, altitude below 0&deg;) Granada's theoretical flat horizon.
+        </div>
+      </div>
+
+      <div class="stat">
+        <div class="stat-top">
+          <span>Parallactic Tilt</span>
+          <button type="button" class="help-btn" data-help="tiltHelp" aria-expanded="false" aria-label="Help for Parallactic Tilt">?</button>
+        </div>
+        <strong id="tiltVal">-</strong>
+        <div class="help-box" id="tiltHelp">
+          Rotation angle of the bright limb and terminator in Granada's local sky frame, combining parallactic angle with waxing/waning orientation.
+        </div>
+      </div>
+
+      <div class="stat">
+        <div class="stat-top">
+          <span>Moonrise (Today)</span>
+          <button type="button" class="help-btn" data-help="riseHelp" aria-expanded="false" aria-label="Help for Moonrise">?</button>
+        </div>
+        <strong id="riseVal">-</strong>
+        <div class="help-box" id="riseHelp">
+          Approximate Granada local time (Europe/Madrid) today when the Moon's upper limb rises past -0.57&deg; altitude. Shows "None today" if the next rise occurs after midnight.
+        </div>
+      </div>
+
+      <div class="stat">
+        <div class="stat-top">
+          <span>Moonset (Today)</span>
+          <button type="button" class="help-btn" data-help="setHelp" aria-expanded="false" aria-label="Help for Moonset">?</button>
+        </div>
+        <strong id="setVal">-</strong>
+        <div class="help-box" id="setHelp">
+          Approximate Granada local time (Europe/Madrid) today when the Moon's upper limb drops below -0.57&deg; altitude. Shows "None today" if the next set occurs after midnight.
+        </div>
+      </div>
+    </div>
+  </main>
+
+  <script>
+    (function () {
+      var GRANADA_LAT = 37.1773;
+      var GRANADA_LON = -3.5986;
+      var SYNODIC_MONTH = 29.530588;
+      var DEG = Math.PI / 180;
+      var RAD = 180 / Math.PI;
+
+      function norm360(deg) {
+        return ((deg % 360) + 360) % 360;
+      }
+
+      function pad2(n) {
+        var s = String(n);
+        return s.length < 2 ? "0" + s : s;
+      }
+
+      function setEl(id, text) {
+        var el = document.getElementById(id);
+        if (el) el.textContent = text;
+      }
+
+      function toJulianDate(date) {
+        return date.getTime() / 86400000 + 2440587.5;
+      }
+
+      function getCompassDirection(azDeg) {
+        var dirs = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"];
+        var idx = Math.round(norm360(azDeg) / 45) % 8;
+        return dirs[idx];
+      }
+
+      function computeLunarAgeDays(elong) {
+        return (norm360(elong) / 360) * SYNODIC_MONTH;
+      }
+
+      function computeMoonState(date, latDeg, lonDeg) {
+        var jd = toJulianDate(date);
+        var d = jd - 2451545.0;
+
+        var sunM = norm360(357.5291 + 0.98560028 * d);
+        var sunC =
+          1.9148 * Math.sin(sunM * DEG) +
+          0.0200 * Math.sin(2 * sunM * DEG) +
+          0.0003 * Math.sin(3 * sunM * DEG);
+        var sunLon = norm360(280.4665 + 0.98564736 * d + sunC);
+
+        var moonL = norm360(218.3165 + 13.176396 * d);
+        var moonM = norm360(134.9634 + 13.064993 * d);
+        var sunAnomalyM = norm360(357.5291 + 0.98560028 * d);
+        var moonF = norm360(93.2720 + 13.229350 * d);
+        var elongMean = norm360(moonL - sunLon);
+
+        var moonLon = norm360(
+          moonL +
+          6.2887 * Math.sin(moonM * DEG) +
+          1.2740 * Math.sin((2 * elongMean - moonM) * DEG) +
+          0.6583 * Math.sin(2 * elongMean * DEG) +
+          0.2136 * Math.sin(2 * moonM * DEG) -
+          0.1851 * Math.sin(sunAnomalyM * DEG) -
+          0.1143 * Math.sin(2 * moonF * DEG)
+        );
+
+        var moonLat =
+          5.1282 * Math.sin(moonF * DEG) +
+          0.2806 * Math.sin((moonM + moonF) * DEG) +
+          0.2777 * Math.sin((moonM - moonF) * DEG) +
+          0.1732 * Math.sin((2 * elongMean - moonF) * DEG);
+
+        var elong = norm360(moonLon - sunLon);
+        var illum = (1 - Math.cos(elong * DEG)) / 2;
+        var waxing = elong > 0 && elong < 180;
+
+        var obliq = (23.4393 - 3.563e-7 * d) * DEG;
+        var lam = moonLon * DEG;
+        var bet = moonLat * DEG;
+
+        var sinDec = Math.sin(bet) * Math.cos(obliq) + Math.cos(bet) * Math.sin(obliq) * Math.sin(lam);
+        var dec = Math.asin(Math.max(-1, Math.min(1, sinDec)));
+        var yEq = Math.sin(lam) * Math.cos(obliq) - Math.tan(bet) * Math.sin(obliq);
+        var xEq = Math.cos(lam);
+        var ra = Math.atan2(yEq, xEq);
+
+        var gmst = norm360(280.46061837 + 360.98564736629 * d) * DEG;
+        var lst = gmst + lonDeg * DEG;
+        var ha = lst - ra;
+        ha = Math.atan2(Math.sin(ha), Math.cos(ha));
+
+        var lat = latDeg * DEG;
+        var sinAlt = Math.sin(lat) * Math.sin(dec) + Math.cos(lat) * Math.cos(dec) * Math.cos(ha);
+        var alt = Math.asin(Math.max(-1, Math.min(1, sinAlt)));
+
+        var cosAzNum = Math.sin(dec) - Math.sin(lat) * Math.sin(alt);
+        var cosAzDen = Math.cos(lat) * Math.cos(alt);
+        var az = Math.acos(Math.max(-1, Math.min(1, cosAzNum / Math.max(1e-9, cosAzDen))));
+        if (Math.sin(ha) > 0) az = 2 * Math.PI - az;
+
+        var qNum = Math.sin(ha);
+        var qDen = Math.tan(lat) * Math.cos(dec) - Math.sin(dec) * Math.cos(ha);
+        var parallactic = Math.atan2(qNum, qDen);
+
+        var limbBase = waxing ? 0 : Math.PI;
+        var totalRotation = parallactic + limbBase;
+
+        return {
+          elong: elong,
+          illum: illum,
+          waxing: waxing,
+          altDeg: alt * RAD,
+          azDeg: az * RAD,
+          tiltDeg: norm360(totalRotation * RAD),
+          totalRotation: totalRotation
+        };
+      }
+
+      function lastSundayUtcMs(year, month) {
+        var lastDayUtc = Date.UTC(year, month + 1, 0, 1, 0, 0, 0);
+        var dow = new Date(lastDayUtc).getUTCDay();
+        return lastDayUtc - dow * 86400000;
+      }
+
+      function getMadridOffsetHours(date) {
+        var ms = date.getTime();
+        var year = date.getUTCFullYear();
+        var dstStart = lastSundayUtcMs(year, 2);
+        var dstEnd = lastSundayUtcMs(year, 9);
+        return (ms >= dstStart && ms < dstEnd) ? 2 : 1;
+      }
+
+      function formatUtcDateTime(date) {
+        return (
+          date.getUTCFullYear() + "-" +
+          pad2(date.getUTCMonth() + 1) + "-" +
+          pad2(date.getUTCDate()) + " " +
+          pad2(date.getUTCHours()) + ":" +
+          pad2(date.getUTCMinutes())
+        );
+      }
+
+      function formatMadridDateTime(date) {
+        var offsetHours = getMadridOffsetHours(date);
+        var local = new Date(date.getTime() + offsetHours * 3600000);
+        return (
+          local.getUTCFullYear() + "-" +
+          pad2(local.getUTCMonth() + 1) + "-" +
+          pad2(local.getUTCDate()) +
