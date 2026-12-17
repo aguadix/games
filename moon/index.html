@@ -6,7 +6,6 @@
   <meta name="theme-color" content="#0b0f17" />
   <meta name="mobile-web-app-capable" content="yes" />
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 192 192'%3E%3Crect width='192' height='192' rx='40' fill='%230b0f17'/%3E%3Ccircle cx='96' cy='96' r='60' fill='%23171c26'/%3E%3Cpath d='M96 36 A60 60 0 1 0 96 156 A42 60 0 1 1 96 36 Z' fill='%23e6edf7'/%3E%3C/svg%3E" />
-  <link rel="manifest" href="data:application/manifest+json,%7B%22name%22%3A%22Moon%20Phase%20Visualizer%20%E2%80%94%20Granada%2C%20Spain%22%2C%22short_name%22%3A%22Granada%20Moon%22%2C%22start_url%22%3A%22.%22%2C%22display%22%3A%22standalone%22%2C%22background_color%22%3A%22%230b0f17%22%2C%22theme_color%22%3A%22%230b0f17%22%2C%22icons%22%3A%5B%7B%22src%22%3A%22data%3Aimage%2Fsvg%2Bxml%2C%253Csvg%2520xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%2520viewBox%3D'0%25200%2520192%2520192'%253E%253Crect%2520width%3D'192'%2520height%3D'192'%2520rx%3D'40'%2520fill%3D'%25230b0f17'%2F%253E%253Ccircle%2520cx%3D'96'%2520cy%3D'96'%2520r%3D'60'%2520fill%3D'%2523171c26'%2F%253E%253Cpath%2520d%3D'M96%252036%2520A60%252060%25200%25201%25200%252096%2520156%2520A42%252060%25200%25201%25201%252096%252036%2520Z'%2520fill%3D'%2523e6edf7'%2F%253E%253C%2Fsvg%253E%22%2C%22sizes%22%3A%22192x192%22%2C%22type%22%3A%22image%2Fsvg%2Bxml%22%7D%5D%7D" />
   <title>Moon Phase Visualizer — Granada, Spain</title>
   <style>
     :root {
@@ -267,10 +266,4 @@
       return (norm360(elong) / 360) * SYNODIC_MONTH;
     }
 
-    function computeMoonState(date, latDeg, lonDeg) {
-      const jd = toJulianDate(date);
-      const d = jd - 2451545.0;
-
-      const sunM = norm360(357.5291 + 0.98560028 * d);
-      const sunC =
-        1.9148 * Math.
+    function computeMoonState
