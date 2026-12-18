@@ -1,0 +1,554 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>Mrs. Perkins's Quilt (13&times;13)</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 100%;
+      min-height: 100svh;
+      background: #141923;
+      color: #e6edf3;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      overflow-x: hidden;
+    }
+    body {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      padding: max(12px, env(safe-area-inset-top)) 12px max(16px, env(safe-area-inset-bottom));
+      gap: 8px;
+    }
+    .topbar {
+      width: 100%;
+      max-width: 480px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 0.85rem;
+    }
+    .topbar a {
+      color: #9fb3c8;
+      text-decoration: none;
+    }
+    .stats {
+      font-size: 1.05rem;
+      font-weight: 700;
+      text-align: center;
+    }
+    .info {
+      font-size: 0.85rem;
+      color: #9fb3c8;
+      text-align: center;
+      max-width: 480px;
+      min-height: 1.25em;
+    }
+    canvas {
+      background: #1e2636;
+      border-radius: 6px;
+      display: block;
+      cursor: crosshair;
+      touch-action: none;
+      -webkit-tap-highlight-color: transparent;
+    }
+    .tray {
+      width: 100%;
+      max-width: 480px;
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 6px;
+    }
+    .piece-btn {
+      border: 1.5px solid #334155;
+      border-radius: 6px;
+      padding: 8px 6px;
+      font-size: 0.85rem;
+      font-weight: 700;
+      color: #e6edf3;
+      background: #1e2636;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .piece-btn .count {
+      font-size: 0.78rem;
+      padding: 1px 6px;
+      border-radius: 999px;
+      background: rgba(15, 23, 42, 0.35);
+    }
+    .piece-btn.active {
+      border-color: #ffffff;
+      box-shadow: 0 0 0 1px #ffffff;
+      transform: translateY(-1px);
+    }
+    .piece-btn:disabled {
+      opacity: 0.35;
+      cursor: default;
+      transform: none;
+      box-shadow: none;
+    }
+    .piece-btn.eraser {
+      background: #3b232a;
+      border-color: #7f1d1d;
+      color: #fecaca;
+      justify-content: center;
+    }
+    .piece-btn.eraser.active {
+      border-color: #f87171;
+      box-shadow: 0 0 0 1px #f87171;
+    }
+    .controls {
+      display: flex;
+      gap: 8px;
+      width: 100%;
+      max-width: 480px;
+      justify-content: center;
+    }
+    button.ctrl {
+      border: none;
+      border-radius: 6px;
+      padding: 9px 10px;
+      font-size: 0.9rem;
+      font-weight: 700;
+      cursor: pointer;
+      color: #ffffff;
+      background: #2b3648;
+      flex: 1 1 0;
+    }
+    button.ctrl:active:not(:disabled) { opacity: 0.85; }
+    button.ctrl:disabled { opacity: 0.42; cursor: default; }
+    button.save-btn { background: #215578; }
+  </style>
+</head>
+<body>
+  <div id="topbar" class="topbar">
+    <a href="../index.html">&larr; Games</a>
+    <span>Mrs. Perkins's Quilt (13&times;13)</span>
+  </div>
+  <div id="stats" class="stats">Filled: 0 / 169 &middot; Placed: 0 / 11</div>
+  <div id="info" class="info">Pick a square from the tray and tap the grid to place it.</div>
+  <canvas id="board"></canvas>
+  <div id="tray" class="tray"></div>
+  <div id="controls" class="controls">
+    <button id="btnUndo" type="button" class="ctrl" disabled>Undo</button>
+    <button id="btnClear" type="button" class="ctrl">Clear</button>
+    <button id="btnSave" type="button" class="ctrl save-btn">Save</button>
+    <button id="btnRestore" type="button" class="ctrl" disabled>Restore</button>
+  </div>
+
+  <script>
+    (function () {
+      const N = 13;
+      const TOTAL = N * N;
+
+      const INITIAL_COUNTS = {
+        7: 1,
+        6: 2,
+        4: 1,
+        3: 2,
+        2: 3,
+        1: 2
+      };
+      const PIECE_SIZES = [7, 6, 4, 3, 2, 1];
+      const TOTAL_PIECES = PIECE_SIZES.reduce((acc, s) => acc + INITIAL_COUNTS[s], 0);
+
+      const COLORS = {
+        7: "#cc99ff",
+        6: "#66ccff",
+        4: "#ffee00",
+        3: "#ff9900",
+        2: "#ff0000",
+        1: "#663300"
+      };
+
+      const TEXT_COLORS = {
+        7: "#111827",
+        6: "#111827",
+        4: "#111827",
+        3: "#111827",
+        2: "#ffffff",
+        1: "#ffffff"
+      };
+
+      const topbar = document.getElementById("topbar");
+      const lblStats = document.getElementById("stats");
+      const lblInfo = document.getElementById("info");
+      const canvas = document.getElementById("board");
+      const ctx = canvas ? canvas.getContext("2d") : null;
+      const tray = document.getElementById("tray");
+      const controls = document.getElementById("controls");
+      const btnUndo = document.getElementById("btnUndo");
+      const btnClear = document.getElementById("btnClear");
+      const btnSave = document.getElementById("btnSave");
+      const btnRestore = document.getElementById("btnRestore");
+
+      if (!canvas || !ctx || !tray) return;
+
+      // Placed squares: { r, c, s }
+      let squares = [];
+      let activeTool = 7; // piece size in PIECE_SIZES, or 0 for eraser
+      let hoverCell = null;
+      let checkpoint = null;
+      let flashNote = null;
+      let boardPx = 360;
+      let cellPx = boardPx / N;
+
+      function remainingCounts() {
+        const rem = Object.assign({}, INITIAL_COUNTS);
+        for (let i = 0; i < squares.length; i++) {
+          const s = squares[i].s;
+          if (rem[s] > 0) rem[s]--;
+        }
+        return rem;
+      }
+
+      function pickNextAvailableTool(rem) {
+        if (activeTool > 0 && rem[activeTool] > 0) return activeTool;
+        for (let i = 0; i < PIECE_SIZES.length; i++) {
+          const s = PIECE_SIZES[i];
+          if (rem[s] > 0) return s;
+        }
+        return 0;
+      }
+
+      function buildTray() {
+        const rem = remainingCounts();
+        tray.innerHTML = "";
+
+        for (let i = 0; i < PIECE_SIZES.length; i++) {
+          const s = PIECE_SIZES[i];
+          const left = rem[s];
+          const isActive = activeTool === s && left > 0;
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.disabled = left === 0;
+          btn.className = "piece-btn" + (isActive ? " active" : "");
+          btn.style.borderColor = isActive ? "#ffffff" : COLORS[s];
+          btn.style.background = isActive ? COLORS[s] : "#1e2636";
+          btn.style.color = isActive ? TEXT_COLORS[s] : "#e6edf3";
+          const countBg = isActive && TEXT_COLORS[s] === "#111827"
+            ? "rgba(17, 24, 39, 0.16)"
+            : "rgba(15, 23, 42, 0.55)";
+          btn.innerHTML =
+            "<span>" + s + "&times;" + s + "</span>" +
+            "<span class=\"count\" style=\"background:" + countBg + "\">&times;" + left + "</span>";
+          btn.addEventListener("click", () => {
+            activeTool = s;
+            flashNote = null;
+            buildTray();
+            render();
+          });
+          tray.appendChild(btn);
+        }
+
+        const eraseBtn = document.createElement("button");
+        eraseBtn.type = "button";
+        eraseBtn.className = "piece-btn eraser" + (activeTool === 0 ? " active" : "");
+        eraseBtn.textContent = "Erase";
+        eraseBtn.addEventListener("click", () => {
+          activeTool = 0;
+          flashNote = null;
+          buildTray();
+          render();
+        });
+        tray.appendChild(eraseBtn);
+
+        const nextBtn = document.createElement("button");
+        nextBtn.type = "button";
+        nextBtn.className = "piece-btn eraser";
+        nextBtn.style.background = "#263142";
+        nextBtn.style.borderColor = "#475569";
+        nextBtn.style.color = "#cbd5e1";
+        nextBtn.textContent = "Auto-Pick";
+        nextBtn.addEventListener("click", () => {
+          activeTool = pickNextAvailableTool(remainingCounts());
+          flashNote = null;
+          buildTray();
+          render();
+        });
+        tray.appendChild(nextBtn);
+      }
+
+      function canPlace(r, c, s) {
+        if (r < 0 || c < 0 || r + s > N || c + s > N) return false;
+        for (let i = 0; i < squares.length; i++) {
+          const q = squares[i];
+          const overlap =
+            c < q.c + q.s &&
+            c + s > q.c &&
+            r < q.r + q.s &&
+            r + s > q.r;
+          if (overlap) return false;
+        }
+        return true;
+      }
+
+      function findSquareAt(r, c) {
+        for (let i = squares.length - 1; i >= 0; i--) {
+          const q = squares[i];
+          if (r >= q.r && r < q.r + q.s && c >= q.c && c < q.c + q.s) {
+            return i;
+          }
+        }
+        return -1;
+      }
+
+      function filledCells() {
+        let sum = 0;
+        for (let i = 0; i < squares.length; i++) {
+          sum += squares[i].s * squares[i].s;
+        }
+        return sum;
+      }
+
+      function updateButtons() {
+        btnUndo.disabled = squares.length === 0;
+        btnRestore.disabled = checkpoint === null;
+      }
+
+      function resizeCanvas() {
+        const dpr = Math.min(Math.max(window.devicePixelRatio || 1, 1), 3);
+        const vv = window.visualViewport;
+        const w = vv && vv.width ? vv.width : (document.documentElement.clientWidth || window.innerWidth || 360);
+        const h = vv && vv.height ? vv.height : (document.documentElement.clientHeight || window.innerHeight || 640);
+        const chrome =
+          (topbar ? topbar.offsetHeight : 22) +
+          lblStats.offsetHeight +
+          lblInfo.offsetHeight +
+          tray.offsetHeight +
+          (controls ? controls.offsetHeight : 40) +
+          64;
+
+        boardPx = Math.max(240, Math.floor(Math.min(w - 24, h - chrome, 442)));
+        cellPx = boardPx / N;
+
+        canvas.style.width = boardPx + "px";
+        canvas.style.height = boardPx + "px";
+        canvas.width = Math.round(boardPx * dpr);
+        canvas.height = Math.round(boardPx * dpr);
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        render();
+      }
+
+      function render() {
+        ctx.clearRect(0, 0, boardPx, boardPx);
+
+        ctx.strokeStyle = "#2b3648";
+        ctx.lineWidth = 1;
+        for (let i = 0; i <= N; i++) {
+          const pos = Math.round(i * cellPx) + 0.5;
+          ctx.beginPath();
+          ctx.moveTo(pos, 0);
+          ctx.lineTo(pos, boardPx);
+          ctx.stroke();
+
+          ctx.beginPath();
+          ctx.moveTo(0, pos);
+          ctx.lineTo(boardPx, pos);
+          ctx.stroke();
+        }
+
+        for (let i = 0; i < squares.length; i++) {
+          const q = squares[i];
+          const x = q.c * cellPx;
+          const y = q.r * cellPx;
+          const w = q.s * cellPx;
+
+          ctx.fillStyle = COLORS[q.s] || "#64748b";
+          ctx.fillRect(x + 1, y + 1, w - 2, w - 2);
+
+          // Inner unit gridlines to match the reference diagram
+          ctx.strokeStyle = "rgba(0, 0, 0, 0.35)";
+          ctx.lineWidth = 0.8;
+          for (let k = 1; k < q.s; k++) {
+            const gx = x + k * cellPx;
+            const gy = y + k * cellPx;
+            ctx.beginPath();
+            ctx.moveTo(gx, y + 1);
+            ctx.lineTo(gx, y + w - 1);
+            ctx.stroke();
+
+            ctx.beginPath();
+            ctx.moveTo(x + 1, gy);
+            ctx.lineTo(x + w - 1, gy);
+            ctx.stroke();
+          }
+
+          // Bold dark outer border separating each square
+          ctx.strokeStyle = "#000000";
+          ctx.lineWidth = 2.5;
+          ctx.strokeRect(x + 1.25, y + 1.25, w - 2.5, w - 2.5);
+
+          ctx.fillStyle = TEXT_COLORS[q.s] || "#ffffff";
+          const fontSize = Math.max(10, Math.min(28, Math.round(w * 0.42)));
+          ctx.font = "800 " + fontSize + "px -apple-system, BlinkMacSystemFont, sans-serif";
+          ctx.textAlign = "center";
+          ctx.textBaseline = "middle";
+          ctx.fillText(String(q.s), x + w / 2, y + w / 2 + 0.5);
+        }
+
+        const rem = remainingCounts();
+        if (hoverCell && activeTool > 0 && rem[activeTool] > 0) {
+          const { r, c } = hoverCell;
+          const ok = canPlace(r, c, activeTool);
+          const x = c * cellPx;
+          const y = r * cellPx;
+          const w = activeTool * cellPx;
+          ctx.save();
+          ctx.fillStyle = ok ? "rgba(80, 200, 120, 0.28)" : "rgba(248, 113, 113, 0.28)";
+          ctx.strokeStyle = ok ? "#50c878" : "#f87171";
+          ctx.lineWidth = 2;
+          ctx.fillRect(x + 1, y + 1, w - 2, w - 2);
+          ctx.strokeRect(x + 1, y + 1, w - 2, w - 2);
+          ctx.restore();
+        }
+
+        const filled = filledCells();
+        const count = squares.length;
+        const solved = filled === TOTAL && count === TOTAL_PIECES;
+
+        lblStats.textContent = "Filled: " + filled + " / " + TOTAL + " \u00b7 Placed: " + count + " / " + TOTAL_PIECES;
+        lblStats.style.color = solved ? "#50c878" : "#e6edf3";
+
+        if (solved) {
+          lblInfo.textContent = "Solved! All 11 Dudeney quilt squares placed cleanly.";
+          lblInfo.style.color = "#50c878";
+        } else if (flashNote) {
+          lblInfo.textContent = flashNote;
+          lblInfo.style.color = "#7dd3fc";
+        } else if (activeTool === 0) {
+          lblInfo.textContent = "Erase mode: tap any placed square to return it to the tray.";
+          lblInfo.style.color = "#fca5a5";
+        } else if (rem[activeTool] === 0) {
+          lblInfo.textContent = "No " + activeTool + "\u00d7" + activeTool + " squares left — pick another or Erase.";
+          lblInfo.style.color = "#fde68a";
+        } else {
+          lblInfo.textContent = "Placing " + activeTool + "\u00d7" + activeTool + " (" + rem[activeTool] + " left). Tap top-left cell.";
+          lblInfo.style.color = "#9fb3c8";
+        }
+
+        updateButtons();
+      }
+
+      function pointerToCell(e) {
+        const rect = canvas.getBoundingClientRect();
+        if (!rect.width || !rect.height) return null;
+        const x = ((e.clientX - rect.left) * boardPx) / rect.width;
+        const y = ((e.clientY - rect.top) * boardPx) / rect.height;
+        const c = Math.floor(x / cellPx);
+        const r = Math.floor(y / cellPx);
+        if (r < 0 || r >= N || c < 0 || c >= N) return null;
+        return { r, c };
+      }
+
+      canvas.addEventListener("contextmenu", (e) => {
+        e.preventDefault();
+        const cell = pointerToCell(e);
+        if (!cell) return;
+        const idx = findSquareAt(cell.r, cell.c);
+        if (idx !== -1) {
+          squares.splice(idx, 1);
+          flashNote = null;
+          buildTray();
+          render();
+        }
+      });
+
+      canvas.addEventListener("pointermove", (e) => {
+        if (e.pointerType === "mouse") {
+          hoverCell = pointerToCell(e);
+          render();
+        }
+      });
+
+      canvas.addEventListener("pointerleave", () => {
+        hoverCell = null;
+        render();
+      });
+
+      canvas.addEventListener("pointerdown", (e) => {
+        if (e.pointerType === "mouse" && e.button !== 0) return;
+        const cell = pointerToCell(e);
+        if (!cell) return;
+        flashNote = null;
+
+        if (activeTool === 0) {
+          const idx = findSquareAt(cell.r, cell.c);
+          if (idx !== -1) {
+            squares.splice(idx, 1);
+            buildTray();
+            render();
+          }
+          return;
+        }
+
+        const rem = remainingCounts();
+        if (rem[activeTool] <= 0) {
+          flashNote = "No " + activeTool + "\u00d7" + activeTool + " squares remaining.";
+          render();
+          return;
+        }
+
+        if (canPlace(cell.r, cell.c, activeTool)) {
+          squares.push({ r: cell.r, c: cell.c, s: activeTool });
+          const nextRem = remainingCounts();
+          if (nextRem[activeTool] === 0) {
+            activeTool = pickNextAvailableTool(nextRem);
+          }
+          buildTray();
+          render();
+        } else {
+          const idx = findSquareAt(cell.r, cell.c);
+          flashNote = idx !== -1
+            ? "Overlaps an existing square — tap with Erase or right-click to remove."
+            : activeTool + "\u00d7" + activeTool + " goes out of bounds or overlaps there.";
+          render();
+        }
+      });
+
+      btnUndo.addEventListener("click", () => {
+        if (squares.length === 0) return;
+        const removed = squares.pop();
+        activeTool = removed.s;
+        flashNote = null;
+        buildTray();
+        render();
+      });
+
+      btnClear.addEventListener("click", () => {
+        squares = [];
+        activeTool = 7;
+        flashNote = null;
+        buildTray();
+        render();
+      });
+
+      btnSave.addEventListener("click", () => {
+        checkpoint = squares.map(q => ({ r: q.r, c: q.c, s: q.s }));
+        flashNote = "Checkpoint saved (" + filledCells() + "/" + TOTAL + ", " + squares.length + "/11).";
+        render();
+      });
+
+      btnRestore.addEventListener("click", () => {
+        if (!checkpoint) return;
+        squares = checkpoint.map(q => ({ r: q.r, c: q.c, s: q.s }));
+        activeTool = pickNextAvailableTool(remainingCounts());
+        flashNote = "Checkpoint restored (" + filledCells() + "/" + TOTAL + ", " + squares.length + "/11).";
+        buildTray();
+        render();
+      });
+
+      window.addEventListener("resize", resizeCanvas);
+      if (window.visualViewport) {
+        window.visualViewport.addEventListener("resize", resizeCanvas);
+      }
+
+      buildTray();
+      resizeCanvas();
+    })();
+  </script>
+</body>
+</html>
