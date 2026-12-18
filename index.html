@@ -2,103 +2,69 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <title>Games</title>
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; }
-    body {
+    html, body {
+      min-height: 100svh;
       background: #141923;
       color: #e6edf3;
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-      padding: 20px 16px;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
     }
-    .container {
-      max-width: 520px;
-      margin: 0 auto;
-    }
-    h1 {
-      font-size: 1.4rem;
-      text-align: center;
-      margin-bottom: 18px;
-    }
-    .cards {
+    body {
       display: flex;
       flex-direction: column;
-      gap: 10px;
+      align-items: center;
+      padding: max(24px, env(safe-area-inset-top)) 16px max(24px, env(safe-area-inset-bottom));
+      gap: 20px;
+    }
+    h1 {
+      font-size: 1.5rem;
+      font-weight: 700;
+      letter-spacing: 0.02em;
+    }
+    .grid {
+      width: 100%;
+      max-width: 560px;
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
+      gap: 12px;
     }
     a.card {
       display: block;
       background: #1e2636;
       border: 1px solid #2b3648;
       border-radius: 8px;
-      padding: 14px 16px;
+      padding: 16px 14px;
       color: #e6edf3;
       text-decoration: none;
+      font-weight: 600;
+      font-size: 0.95rem;
+      text-align: center;
+      transition: background 0.15s, border-color 0.15s;
     }
     a.card:hover, a.card:active {
+      background: #28354a;
       border-color: #4ea8de;
-      background: #242e42;
-    }
-    .title {
-      font-weight: 700;
-      font-size: 1rem;
-      margin-bottom: 4px;
-    }
-    .desc {
-      font-size: 0.85rem;
-      color: #9fb3c8;
     }
   </style>
 </head>
 <body>
-  <div class="container">
-    <h1>Logic &amp; Probability Games</h1>
-    <div class="cards">
-      <a class="card" href="assignment/index.html">
-        <div class="title">5&times;5 Assignment</div>
-        <div class="desc">Select one entry per row and column for the minimum sum.</div>
-      </a>
-      <a class="card" href="coupon/index.html">
-        <div class="title">Coupon Collector (d6)</div>
-        <div class="desc">Roll a die until all six faces appear.</div>
-      </a>
-      <a class="card" href="memory/index.html">
-        <div class="title">5&times;4 Memory</div>
-        <div class="desc">Match all ten number pairs in as few moves as possible.</div>
-      </a>
-      <a class="card" href="flytrap/index.html">
-        <div class="title">Pentagon Flytrap Walk</div>
-        <div class="desc">Step around a 5-cycle coin walk until reaching vertex 0.</div>
-      </a>
-      <a class="card" href="lightsout/index.html">
-        <div class="title">3&times;3 Lights Out</div>
-        <div class="desc">Toggle orthogonal crosses to turn off all nine lights.</div>
-      </a>
-      <a class="card" href="nosquares/index.html">
-        <div class="title">5&times;5 No Squares</div>
-        <div class="desc">Place up to 17 tokens with no axis-aligned square.</div>
-      </a>
-      <a class="card" href="no3inline/index.html">
-        <div class="title">6&times;6 No Three in a Line</div>
-        <div class="desc">Place 12 tokens with no three collinear.</div>
-      </a>
-      <a class="card" href="slide15/index.html">
-        <div class="title">15-Puzzle</div>
-        <div class="desc">Slide tiles 1&ndash;15 into order.</div>
-      </a>
-      <a class="card" href="hitori/index.html">
-        <div class="title">6&times;6 Hitori</div>
-        <div class="desc">Shade cells with no row/column duplicates and connected open cells.</div>
-      </a>
-      <a class="card" href="primes5x5/index.html">
-        <div class="title">5&times;5 Prime Finder</div>
-        <div class="desc">Mark all 10 three-digit primes on a 5&times;5 grid.</div>
-      </a>
-      <a class="card" href="squareloop32/index.html">
-        <div class="title">Square Loop (32)</div>
-        <div class="desc">Order 1&ndash;32 clockwise so adjacent sums are squares.</div>
-      </a>
-    </div>
+  <h1>Games</h1>
+  <div class="grid">
+    <a class="card" href="assignment/">Assignment (5&times;5)</a>
+    <a class="card" href="coupon/">Coupon Collector</a>
+    <a class="card" href="memory/">Memory</a>
+    <a class="card" href="flytrap/">Flytrap</a>
+    <a class="card" href="lightsout/">Lights Out</a>
+    <a class="card" href="nosquares/">No Squares</a>
+    <a class="card" href="no3inline/">No Three in a Line</a>
+    <a class="card" href="slide15/">15-Puzzle</a>
+    <a class="card" href="hitori/">Hitori</a>
+    <a class="card" href="primes5x5/">Prime Finder (5&times;5)</a>
+    <a class="card" href="squareloop32/">Square Loop (32)</a>
+    <a class="card" href="squareline15/">Square Snake (15)</a>
   </div>
 </body>
 </html>
