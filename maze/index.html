@@ -1,0 +1,394 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>Maze 18×12</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 100%;
+      min-height: 100svh;
+      background: #141923;
+      color: #e6edf3;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      overflow-x: hidden;
+    }
+    body {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      padding: max(12px, env(safe-area-inset-top)) 12px max(16px, env(safe-area-inset-bottom));
+      gap: 8px;
+    }
+    .topbar {
+      width: 100%;
+      max-width: 480px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 0.85rem;
+    }
+    .topbar a {
+      color: #9fb3c8;
+      text-decoration: none;
+    }
+    .stats {
+      font-size: 1.05rem;
+      font-weight: 700;
+      text-align: center;
+    }
+    .info {
+      font-size: 0.85rem;
+      color: #9fb3c8;
+      text-align: center;
+      max-width: 480px;
+      min-height: 1.25em;
+    }
+    canvas {
+      background: #000000;
+      border-radius: 8px;
+      display: block;
+      cursor: pointer;
+      touch-action: none;
+      -webkit-tap-highlight-color: transparent;
+    }
+    .controls {
+      display: flex;
+      gap: 8px;
+      width: 100%;
+      max-width: 480px;
+      justify-content: center;
+    }
+    button {
+      border: none;
+      border-radius: 6px;
+      padding: 10px 14px;
+      font-size: 0.92rem;
+      font-weight: 700;
+      cursor: pointer;
+      color: #ffffff;
+      background: #2b3648;
+      max-width: 200px;
+      flex: 1 1 0;
+    }
+    button:active { opacity: 0.85; }
+  </style>
+</head>
+<body>
+  <div id="topbar" class="topbar">
+    <a href="../index.html">&larr; Games</a>
+    <span>Maze 18&times;12</span>
+  </div>
+  <div id="stats" class="stats">Moves: 0 &middot; Time: 0s &middot; Best: -</div>
+  <div id="info" class="info">Swipe, tap an adjacent cell, or use arrow keys.</div>
+  <canvas id="board"></canvas>
+  <div id="controls" class="controls">
+    <button id="btnNew" type="button">New Maze</button>
+    <button id="btnResetPos" type="button">Restart</button>
+  </div>
+
+  <script>
+    (function () {
+      const ROWS = 18;
+      const COLS = 12;
+      const WALL = 1;
+      const OPEN = 0;
+      const BEST_KEY = "aguadix_maze18x12_best_v1";
+
+      const topbar = document.getElementById("topbar");
+      const lblStats = document.getElementById("stats");
+      const lblInfo = document.getElementById("info");
+      const canvas = document.getElementById("board");
+      const ctx = canvas ? canvas.getContext("2d") : null;
+      const controls = document.getElementById("controls");
+      const btnNew = document.getElementById("btnNew");
+      const btnResetPos = document.getElementById("btnResetPos");
+
+      if (!canvas || !ctx || !lblStats || !lblInfo) return;
+
+      let grid = [];
+      const start = { r: 1, c: 1 };
+      const goal = { r: 16, c: 10 };
+      let player = { r: 1, c: 1 };
+      let moves = 0;
+      let startTs = null;
+      let elapsedSec = 0;
+      let won = false;
+      let bestMoves = loadBest();
+
+      let cellPx = 28;
+      let boardW = COLS * cellPx;
+      let boardH = ROWS * cellPx;
+      let dragStart = null;
+
+      function loadBest() {
+        try {
+          const v = Number(localStorage.getItem(BEST_KEY) || 0);
+          return Number.isFinite(v) && v > 0 ? Math.floor(v) : null;
+        } catch (_) {
+          return null;
+        }
+      }
+
+      function saveBest(val) {
+        try {
+          localStorage.setItem(BEST_KEY, String(val));
+        } catch (_) {}
+      }
+
+      function isReachable(from, to) {
+        const seen = Array.from({ length: ROWS }, () => Array(COLS).fill(false));
+        const q = [from];
+        seen[from.r][from.c] = true;
+        while (q.length > 0) {
+          const cur = q.shift();
+          if (cur.r === to.r && cur.c === to.c) return true;
+          for (const [dr, dc] of [[1,0],[-1,0],[0,1],[0,-1]]) {
+            const nr = cur.r + dr;
+            const nc = cur.c + dc;
+            if (nr >= 0 && nr < ROWS && nc >= 0 && nc < COLS && !seen[nr][nc] && grid[nr][nc] === OPEN) {
+              seen[nr][nc] = true;
+              q.push({ r: nr, c: nc });
+            }
+          }
+        }
+        return false;
+      }
+
+      function generateMaze() {
+        grid = Array.from({ length: ROWS }, () => Array(COLS).fill(WALL));
+
+        const stack = [[start.r, start.c]];
+        grid[start.r][start.c] = OPEN;
+
+        while (stack.length > 0) {
+          const [r, c] = stack[stack.length - 1];
+          const dirs = [[-2, 0], [2, 0], [0, -2], [0, 2]];
+          for (let i = dirs.length - 1; i > 0; i--) {
+            const j = Math.floor(Math.random() * (i + 1));
+            [dirs[i], dirs[j]] = [dirs[j], dirs[i]];
+          }
+
+          let carved = false;
+          for (const [dr, dc] of dirs) {
+            const nr = r + dr;
+            const nc = c + dc;
+            if (nr >= 1 && nr < ROWS - 1 && nc >= 1 && nc < COLS - 1 && grid[nr][nc] === WALL) {
+              grid[r + dr / 2][c + dc / 2] = OPEN;
+              grid[nr][nc] = OPEN;
+              stack.push([nr, nc]);
+              carved = true;
+              break;
+            }
+          }
+          if (!carved) stack.pop();
+        }
+
+        // Open goal and link it to the nearest odd corridor cell
+        grid[goal.r][goal.c] = OPEN;
+        grid[goal.r - 1][goal.c] = OPEN;
+        grid[goal.r][goal.c - 1] = OPEN;
+
+        if (!isReachable(start, goal)) {
+          let r = start.r;
+          let c = start.c;
+          while (r !== goal.r) {
+            grid[r][c] = OPEN;
+            r += r < goal.r ? 1 : -1;
+          }
+          while (c !== goal.c) {
+            grid[r][c] = OPEN;
+            c += c < goal.c ? 1 : -1;
+          }
+          grid[goal.r][goal.c] = OPEN;
+        }
+
+        resetRun();
+      }
+
+      function resetRun() {
+        player = { r: start.r, c: start.c };
+        moves = 0;
+        startTs = null;
+        elapsedSec = 0;
+        won = false;
+        lblInfo.textContent = "Reach the green goal. Swipe, tap adjacent, or use arrows.";
+        lblInfo.style.color = "#9fb3c8";
+        render();
+      }
+
+      function tryMove(dr, dc) {
+        if (won) return;
+        const nr = player.r + dr;
+        const nc = player.c + dc;
+        if (nr < 0 || nr >= ROWS || nc < 0 || nc >= COLS) return;
+        if (grid[nr][nc] === WALL) return;
+
+        if (startTs === null) startTs = performance.now();
+        player.r = nr;
+        player.c = nc;
+        moves++;
+
+        if (player.r === goal.r && player.c === goal.c) {
+          won = true;
+          elapsedSec = Math.floor((performance.now() - startTs) / 1000);
+          if (bestMoves === null || moves < bestMoves) {
+            bestMoves = moves;
+            saveBest(bestMoves);
+          }
+          lblInfo.textContent = "Solved in " + moves + " moves (" + elapsedSec + "s)! Tap New Maze.";
+          lblInfo.style.color = "#50c878";
+        }
+        render();
+      }
+
+      function resizeCanvas() {
+        const dpr = Math.min(Math.max(window.devicePixelRatio || 1, 1), 3);
+        const vv = window.visualViewport;
+        const w = vv && vv.width ? vv.width : (document.documentElement.clientWidth || window.innerWidth || 360);
+        const h = vv && vv.height ? vv.height : (document.documentElement.clientHeight || window.innerHeight || 640);
+        const chrome =
+          (topbar ? topbar.offsetHeight : 22) +
+          lblStats.offsetHeight +
+          lblInfo.offsetHeight +
+          (controls ? controls.offsetHeight : 44) +
+          56;
+
+        const maxW = Math.min(w - 24, 480);
+        const maxH = Math.max(200, h - chrome);
+        cellPx = Math.max(16, Math.floor(Math.min(maxW / COLS, maxH / ROWS)));
+        boardW = COLS * cellPx;
+        boardH = ROWS * cellPx;
+
+        canvas.style.width = boardW + "px";
+        canvas.style.height = boardH + "px";
+        canvas.width = Math.round(boardW * dpr);
+        canvas.height = Math.round(boardH * dpr);
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        render();
+      }
+
+      function render() {
+        ctx.clearRect(0, 0, boardW, boardH);
+
+        for (let r = 0; r < ROWS; r++) {
+          for (let c = 0; c < COLS; c++) {
+            const x = c * cellPx;
+            const y = r * cellPx;
+            if (grid[r][c] === WALL) {
+              ctx.fillStyle = "#000000";
+              ctx.fillRect(x, y, cellPx + 0.5, cellPx + 0.5);
+            } else {
+              ctx.fillStyle = "#1e2636";
+              ctx.fillRect(x, y, cellPx + 0.5, cellPx + 0.5);
+              ctx.strokeStyle = "#263142";
+              ctx.lineWidth = 0.5;
+              ctx.strokeRect(x, y, cellPx, cellPx);
+            }
+          }
+        }
+
+        const pad = Math.max(2, cellPx * 0.16);
+        ctx.fillStyle = "#50c878";
+        ctx.beginPath();
+        ctx.roundRect(
+          goal.c * cellPx + pad,
+          goal.r * cellPx + pad,
+          cellPx - pad * 2,
+          cellPx - pad * 2,
+          Math.max(3, cellPx * 0.18)
+        );
+        ctx.fill();
+
+        ctx.fillStyle = "#38bdf8";
+        ctx.beginPath();
+        ctx.arc(
+          player.c * cellPx + cellPx / 2,
+          player.r * cellPx + cellPx / 2,
+          Math.max(3.5, cellPx * 0.32),
+          0,
+          Math.PI * 2
+        );
+        ctx.fill();
+
+        const bestText = bestMoves === null ? "-" : String(bestMoves);
+        lblStats.textContent = "Moves: " + moves + " \u00b7 Time: " + elapsedSec + "s \u00b7 Best: " + bestText;
+      }
+
+      function pointerToCell(e) {
+        const rect = canvas.getBoundingClientRect();
+        if (!rect.width || !rect.height) return null;
+        const x = ((e.clientX - rect.left) * boardW) / rect.width;
+        const y = ((e.clientY - rect.top) * boardH) / rect.height;
+        const c = Math.floor(x / cellPx);
+        const r = Math.floor(y / cellPx);
+        if (r < 0 || r >= ROWS || c < 0 || c >= COLS) return null;
+        return { r, c };
+      }
+
+      canvas.addEventListener("pointerdown", (e) => {
+        if (e.pointerType === "mouse" && e.button !== 0) return;
+        try { canvas.setPointerCapture(e.pointerId); } catch (_) {}
+        dragStart = { x: e.clientX, y: e.clientY, cell: pointerToCell(e) };
+      });
+
+      canvas.addEventListener("pointerup", (e) => {
+        if (!dragStart) return;
+        const dx = e.clientX - dragStart.x;
+        const dy = e.clientY - dragStart.y;
+        const dist = Math.hypot(dx, dy);
+
+        if (dist >= 18) {
+          if (Math.abs(dx) > Math.abs(dy)) {
+            tryMove(0, dx > 0 ? 1 : -1);
+          } else {
+            tryMove(dy > 0 ? 1 : -1, 0);
+          }
+        } else if (dragStart.cell) {
+          const dr = dragStart.cell.r - player.r;
+          const dc = dragStart.cell.c - player.c;
+          if (Math.abs(dr) + Math.abs(dc) === 1) {
+            tryMove(dr, dc);
+          }
+        }
+        dragStart = null;
+      });
+
+      canvas.addEventListener("pointercancel", () => {
+        dragStart = null;
+      });
+
+      window.addEventListener("keydown", (e) => {
+        if (e.key === "ArrowUp" || e.key === "w" || e.key === "W") { e.preventDefault(); tryMove(-1, 0); }
+        else if (e.key === "ArrowDown" || e.key === "s" || e.key === "S") { e.preventDefault(); tryMove(1, 0); }
+        else if (e.key === "ArrowLeft" || e.key === "a" || e.key === "A") { e.preventDefault(); tryMove(0, -1); }
+        else if (e.key === "ArrowRight" || e.key === "d" || e.key === "D") { e.preventDefault(); tryMove(0, 1); }
+      });
+
+      btnNew.addEventListener("click", generateMaze);
+      btnResetPos.addEventListener("click", resetRun);
+
+      function tick(ts) {
+        if (startTs !== null && !won) {
+          const sec = Math.floor((ts - startTs) / 1000);
+          if (sec !== elapsedSec) {
+            elapsedSec = sec;
+            render();
+          }
+        }
+        requestAnimationFrame(tick);
+      }
+
+      window.addEventListener("resize", resizeCanvas);
+      if (window.visualViewport) {
+        window.visualViewport.addEventListener("resize", resizeCanvas);
+      }
+
+      generateMaze();
+      resizeCanvas();
+      requestAnimationFrame(tick);
+    })();
+  </script>
+</body>
+</html>
