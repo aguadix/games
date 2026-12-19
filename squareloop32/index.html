@@ -23,7 +23,7 @@
     }
     .topbar {
       width: 100%;
-      max-width: 480px;
+      max-width: 520px;
       display: flex;
       align-items: center;
       justify-content: space-between;
@@ -42,7 +42,7 @@
       font-size: 0.88rem;
       color: #9fb3c8;
       text-align: center;
-      max-width: 480px;
+      max-width: 520px;
       min-height: 1.25em;
     }
     canvas {
@@ -57,7 +57,7 @@
       display: flex;
       gap: 10px;
       width: 100%;
-      max-width: 480px;
+      max-width: 520px;
       justify-content: center;
     }
     button {
@@ -114,7 +114,7 @@
       let swaps = 0;
       let checkpoint = null;
       let flashNote = null;
-      let size = 360;
+      let size = 420;
 
       function isSquare(n) {
         if (!Number.isInteger(n) || n < 0) return false;
@@ -204,7 +204,7 @@
           lblInfo.offsetHeight +
           (controls ? controls.offsetHeight : 40) +
           56;
-        size = Math.max(220, Math.floor(Math.min(w - 24, h - chrome, 420)));
+        size = Math.max(240, Math.floor(Math.min(w - 24, h - chrome, 480)));
         canvas.style.width = size + "px";
         canvas.style.height = size + "px";
         canvas.width = Math.round(size * dpr);
@@ -216,8 +216,9 @@
       function getNodes() {
         const cx = size / 2;
         const cy = size / 2;
-        const nodeR = Math.max(11, Math.min(17, Math.round(size * 0.042)));
-        const ringR = Math.max(60, size / 2 - nodeR - 12);
+        // Smaller nodes + larger ring radius opens up the chord gaps between neighbors
+        const nodeR = Math.max(9, Math.min(14, Math.round(size * 0.03)));
+        const ringR = Math.max(70, size / 2 - nodeR - 6);
         const pts = [];
         for (let i = 0; i < N; i++) {
           const ang = -Math.PI / 2 + (2 * Math.PI * i) / N;
@@ -245,21 +246,29 @@
           }
         }
 
-        // Ring edges
+        // Ring edges (inset slightly from node centers so segments stay crisp)
         for (let i = 0; i < N; i++) {
           const p1 = pts[i];
           const p2 = pts[(i + 1) % N];
           const ok = flags[i];
+          const dx = p2.x - p1.x;
+          const dy = p2.y - p1.y;
+          const dist = Math.hypot(dx, dy) || 1;
+          const trim = Math.min(p1.r * 0.85, dist * 0.32);
+          const ux = dx / dist;
+          const uy = dy / dist;
+
           ctx.beginPath();
-          ctx.moveTo(p1.x, p1.y);
-          ctx.lineTo(p2.x, p2.y);
-          ctx.strokeStyle = ok ? "#50c878" : "#3b4a63";
-          ctx.lineWidth = ok ? 3 : 1.5;
+          ctx.moveTo(p1.x + ux * trim, p1.y + uy * trim);
+          ctx.lineTo(p2.x - ux * trim, p2.y - uy * trim);
+          ctx.strokeStyle = ok ? "#50c878" : "#4b5e7a";
+          ctx.lineWidth = ok ? 3.5 : 2;
+          ctx.lineCap = "round";
           ctx.stroke();
         }
 
         // Nodes
-        const fontSize = Math.max(10, Math.min(14, Math.round(pts[0].r * 0.85)));
+        const fontSize = Math.max(9, Math.min(13, Math.round(pts[0].r * 0.85)));
         ctx.font = "700 " + fontSize + "px -apple-system, BlinkMacSystemFont, sans-serif";
         ctx.textAlign = "center";
         ctx.textBaseline = "middle";
@@ -325,7 +334,7 @@
         const pts = getNodes();
 
         let hit = null;
-        let best = (pts[0].r * 1.4) * (pts[0].r * 1.4);
+        let best = (pts[0].r * 1.15) * (pts[0].r * 1.15);
         for (let i = 0; i < N; i++) {
           const dx = x - pts[i].x;
           const dy = y - pts[i].y;
