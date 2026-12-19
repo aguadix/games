@@ -77,20 +77,16 @@
     button {
       border: none;
       border-radius: 6px;
-      padding: 10px 12px;
+      padding: 10px 14px;
       font-size: 0.92rem;
       font-weight: 700;
       cursor: pointer;
       color: #ffffff;
       background: #2b3648;
+      max-width: 220px;
       flex: 1 1 0;
     }
-    button:active:not(:disabled) { opacity: 0.85; }
-    button:disabled {
-      opacity: 0.42;
-      cursor: default;
-    }
-    button.save-btn { background: #215578; }
+    button:active { opacity: 0.85; }
     @keyframes shake {
       0%, 100% { transform: translateX(0); }
       20% { transform: translateX(-5px); }
@@ -112,8 +108,6 @@
   <canvas id="board"></canvas>
   <div id="controls" class="controls">
     <button id="btnReset" type="button">New Run</button>
-    <button id="btnSave" type="button" class="save-btn">Save</button>
-    <button id="btnRestore" type="button" disabled>Restore</button>
   </div>
 
   <script>
@@ -141,8 +135,6 @@
       const ctx = canvas ? canvas.getContext("2d") : null;
       const controls = document.getElementById("controls");
       const btnReset = document.getElementById("btnReset");
-      const btnSave = document.getElementById("btnSave");
-      const btnRestore = document.getElementById("btnRestore");
 
       if (!canvas || !ctx || !lblStats || !lblInfo || !timebar) return;
 
@@ -153,7 +145,6 @@
       let timeLeft = MAX_TIME;
       let gameOver = false;
       let hoverCluster = [];
-      let checkpoint = null;
       let flashNote = null;
       let flashColor = "#9fb3c8";
       let boardPx = 384;
@@ -280,10 +271,6 @@
         render();
       }
 
-      function updateButtons() {
-        btnRestore.disabled = checkpoint === null;
-      }
-
       function resizeCanvas() {
         const dpr = Math.min(Math.max(window.devicePixelRatio || 1, 1), 3);
         const vv = window.visualViewport;
@@ -364,7 +351,7 @@
 
         lblStats.textContent =
           "Score: " + score +
-          " \u00b7 Time: " + timeLeft.toFixed(1) + "s" +
+          " \u00b7 Time: " + Math.ceil(timeLeft) +
           " \u00b7 Best: " + bestScore;
         lblStats.style.color = gameOver ? "#f87171" : "#e6edf3";
 
@@ -378,8 +365,6 @@
           lblInfo.textContent = "Tap connected groups of 3+ matching tiles. Streak: " + streak;
           lblInfo.style.color = "#9fb3c8";
         }
-
-        updateButtons();
       }
 
       function pointerToCell(e) {
@@ -449,35 +434,6 @@
 
       btnReset.addEventListener("click", resetRun);
 
-      btnSave.addEventListener("click", () => {
-        checkpoint = {
-          grid: grid.map(row => row.map(t => ({ color: t.color, coin: t.coin }))),
-          score,
-          coins,
-          streak,
-          timeLeft,
-          gameOver
-        };
-        flashNote = "Checkpoint saved (score " + score + ", " + timeLeft.toFixed(1) + "s).";
-        flashColor = "#7dd3fc";
-        updateButtons();
-        render();
-      });
-
-      btnRestore.addEventListener("click", () => {
-        if (!checkpoint) return;
-        grid = checkpoint.grid.map(row => row.map(t => ({ color: t.color, coin: t.coin })));
-        score = checkpoint.score;
-        coins = checkpoint.coins;
-        streak = checkpoint.streak;
-        timeLeft = checkpoint.timeLeft;
-        gameOver = checkpoint.gameOver;
-        hoverCluster = [];
-        flashNote = "Checkpoint restored.";
-        flashColor = "#7dd3fc";
-        render();
-      });
-
       function tick(ts) {
         if (lastTs && !gameOver) {
           const dt = Math.min(0.25, (ts - lastTs) / 1000);
@@ -495,7 +451,6 @@
       }
 
       fillBoard();
-      updateButtons();
       resizeCanvas();
       requestAnimationFrame(tick);
     })();
