@@ -103,8 +103,8 @@
 
       let grid = [];
       let traps = [];
-      const start = { r: 1, c: 1 };
-      const goal = { r: 16, c: 10 };
+      let start = { r: 1, c: 1 };
+      let goal = { r: 16, c: 10 };
 
       // Position and velocity in cell units
       let ball = { x: 1.5, y: 1.5, vx: 0, vy: 0, r: 0.30 };
@@ -134,6 +134,29 @@
 
       function saveBest(sec) {
         try { localStorage.setItem(BEST_KEY, String(sec)); } catch (_) {}
+      }
+
+      function pickEdgeEndpoints() {
+        const edgeCells = [];
+        for (let c = 1; c < COLS - 1; c++) {
+          edgeCells.push({ r: 1, c });
+          edgeCells.push({ r: ROWS - 2, c });
+        }
+        for (let r = 2; r < ROWS - 2; r++) {
+          edgeCells.push({ r, c: 1 });
+          edgeCells.push({ r, c: COLS - 2 });
+        }
+
+        const s = edgeCells[Math.floor(Math.random() * edgeCells.length)];
+        const far = edgeCells.filter(
+          (p) => Math.abs(p.r - s.r) + Math.abs(p.c - s.c) >= 12
+        );
+        const g = far.length > 0
+          ? far[Math.floor(Math.random() * far.length)]
+          : edgeCells[Math.floor(Math.random() * edgeCells.length)];
+
+        start = s;
+        goal = g;
       }
 
       function getShortestPathSet() {
@@ -184,8 +207,13 @@
       }
 
       function generateMaze() {
+        pickEdgeEndpoints();
         grid = Array.from({ length: ROWS }, () => Array(COLS).fill(WALL));
-        const stack = [[start.r, start.c]];
+
+        const carveR = start.r % 2 === 1 ? start.r : Math.max(1, Math.min(ROWS - 2, start.r - 1));
+        const carveC = start.c % 2 === 1 ? start.c : Math.max(1, Math.min(COLS - 2, start.c - 1));
+        const stack = [[carveR, carveC]];
+        grid[carveR][carveC] = OPEN;
         grid[start.r][start.c] = OPEN;
 
         while (stack.length > 0) {
@@ -209,9 +237,20 @@
           if (!carved) stack.pop();
         }
 
+        // Open goal and link it into the carved maze if needed
         grid[goal.r][goal.c] = OPEN;
-        grid[goal.r - 1][goal.c] = OPEN;
-        grid[goal.r][goal.c - 1] = OPEN;
+        if (!getShortestPathSet().has(goal.r + "," + goal.c)) {
+          let r = start.r, c = start.c;
+          while (r !== goal.r) {
+            grid[r][c] = OPEN;
+            r += r < goal.r ? 1 : -1;
+          }
+          while (c !== goal.c) {
+            grid[r][c] = OPEN;
+            c += c < goal.c ? 1 : -1;
+          }
+          grid[goal.r][goal.c] = OPEN;
+        }
 
         placeTraps();
         resetBall();
@@ -345,7 +384,6 @@
         ball.vx *= damping;
         ball.vy *= damping;
 
-        // Hazard trap check
         for (const t of traps) {
           if (Math.hypot(ball.x - (t.c + 0.5), ball.y - (t.r + 0.5)) < 0.34) {
             fellTimer = 0.45;
@@ -385,7 +423,6 @@
         ctx.strokeStyle = "rgba(159, 179, 200, 0.5)";
         ctx.stroke();
 
-        // Normalize tilt vector (max magnitude ~25.2)
         const mag = Math.hypot(tilt.ax, tilt.ay);
         if (mag > 0.6) {
           const maxLen = radius * 0.68;
@@ -402,7 +439,6 @@
           ctx.strokeStyle = "#38bdf8";
           ctx.stroke();
 
-          // Arrowhead
           const head = 5;
           const angle = Math.atan2(ny, nx);
           ctx.beginPath();
@@ -455,6 +491,12 @@
             }
           }
         }
+
+        // Start marker
+        const spad = Math.max(3, cellPx * 0.24);
+        ctx.strokeStyle = "rgba(56, 189, 248, 0.55)";
+        ctx.lineWidth = 1.5;
+        ctx.strokeRect(start.c * cellPx + spad, start.r * cellPx + spad, cellPx - spad * 2, cellPx - spad * 2);
 
         // Hazard traps
         for (const t of traps) {
