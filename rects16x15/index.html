@@ -1,0 +1,573 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>Rectangles in 16&times;15</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 100%;
+      min-height: 100svh;
+      background: #141923;
+      color: #e6edf3;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      overflow-x: hidden;
+    }
+    body {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      padding: max(12px, env(safe-area-inset-top)) 12px max(16px, env(safe-area-inset-bottom));
+      gap: 8px;
+    }
+    .topbar {
+      width: 100%;
+      max-width: 520px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 0.85rem;
+    }
+    .topbar a {
+      color: #9fb3c8;
+      text-decoration: none;
+    }
+    .stats {
+      font-size: 1.05rem;
+      font-weight: 700;
+      text-align: center;
+    }
+    .info {
+      font-size: 0.85rem;
+      color: #9fb3c8;
+      text-align: center;
+      max-width: 520px;
+      min-height: 1.25em;
+    }
+    canvas {
+      background: #1e2636;
+      border-radius: 6px;
+      display: block;
+      cursor: crosshair;
+      touch-action: none;
+      -webkit-tap-highlight-color: transparent;
+    }
+    .tray {
+      width: 100%;
+      max-width: 520px;
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 6px;
+    }
+    .piece-btn {
+      border: 1.5px solid #334155;
+      border-radius: 6px;
+      padding: 8px 6px;
+      font-size: 0.85rem;
+      font-weight: 700;
+      color: #e6edf3;
+      background: #1e2636;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .piece-btn .count {
+      font-size: 0.76rem;
+      padding: 1px 6px;
+      border-radius: 999px;
+      background: rgba(15, 23, 42, 0.35);
+    }
+    .piece-btn.active {
+      border-color: #ffffff;
+      box-shadow: 0 0 0 1px #ffffff;
+      transform: translateY(-1px);
+    }
+    .piece-btn:disabled {
+      opacity: 0.35;
+      cursor: default;
+      transform: none;
+      box-shadow: none;
+    }
+    .piece-btn.utility {
+      justify-content: center;
+      background: #263142;
+      border-color: #475569;
+      color: #cbd5e1;
+    }
+    .piece-btn.eraser {
+      background: #3b232a;
+      border-color: #7f1d1d;
+      color: #fecaca;
+      justify-content: center;
+    }
+    .piece-btn.eraser.active {
+      border-color: #f87171;
+      box-shadow: 0 0 0 1px #f87171;
+    }
+    .controls {
+      display: flex;
+      gap: 8px;
+      width: 100%;
+      max-width: 520px;
+      justify-content: center;
+    }
+    button.ctrl {
+      border: none;
+      border-radius: 6px;
+      padding: 9px 10px;
+      font-size: 0.9rem;
+      font-weight: 700;
+      cursor: pointer;
+      color: #ffffff;
+      background: #2b3648;
+      flex: 1 1 0;
+    }
+    button.ctrl:active:not(:disabled) { opacity: 0.85; }
+    button.ctrl:disabled { opacity: 0.42; cursor: default; }
+    button.save-btn { background: #215578; }
+  </style>
+</head>
+<body>
+  <div id="topbar" class="topbar">
+    <a href="../index.html">&larr; Games</a>
+    <span>Rectangles in 16&times;15</span>
+  </div>
+  <div id="stats" class="stats">Filled: 0 / 240 &middot; Placed: 0 / 8</div>
+  <div id="info" class="info">Pick a rectangle, rotate if needed, and tap top-left cell to place.</div>
+  <canvas id="board"></canvas>
+  <div id="tray" class="tray"></div>
+  <div id="controls" class="controls">
+    <button id="btnUndo" type="button" class="ctrl" disabled>Undo</button>
+    <button id="btnClear" type="button" class="ctrl">Clear</button>
+    <button id="btnSave" type="button" class="ctrl save-btn">Save</button>
+    <button id="btnRestore" type="button" class="ctrl" disabled>Restore</button>
+  </div>
+
+  <script>
+    (function () {
+      const COLS = 16;
+      const ROWS = 15;
+      const TOTAL = COLS * ROWS;
+
+      const PIECES = [
+        { id: "1x2", baseW: 1, baseH: 2, color: "#64748b", darkText: false },
+        { id: "2x3", baseW: 2, baseH: 3, color: "#38bdf8", darkText: true },
+        { id: "3x4", baseW: 3, baseH: 4, color: "#a78bfa", darkText: true },
+        { id: "4x5", baseW: 4, baseH: 5, color: "#34d399", darkText: true },
+        { id: "5x6", baseW: 5, baseH: 6, color: "#facc15", darkText: true },
+        { id: "6x7", baseW: 6, baseH: 7, color: "#fb923c", darkText: true },
+        { id: "7x8", baseW: 7, baseH: 8, color: "#f87171", darkText: true },
+        { id: "8x9", baseW: 8, baseH: 9, color: "#f472b6", darkText: true }
+      ];
+      const PIECE_MAP = Object.fromEntries(PIECES.map(p => [p.id, p]));
+      const TOTAL_PIECES = PIECES.length;
+
+      const topbar = document.getElementById("topbar");
+      const lblStats = document.getElementById("stats");
+      const lblInfo = document.getElementById("info");
+      const canvas = document.getElementById("board");
+      const ctx = canvas ? canvas.getContext("2d") : null;
+      const tray = document.getElementById("tray");
+      const controls = document.getElementById("controls");
+      const btnUndo = document.getElementById("btnUndo");
+      const btnClear = document.getElementById("btnClear");
+      const btnSave = document.getElementById("btnSave");
+      const btnRestore = document.getElementById("btnRestore");
+
+      if (!canvas || !ctx || !tray || !lblStats || !lblInfo) return;
+
+      // Placed rectangles: { r, c, w, h, id }
+      let placed = [];
+      let activeId = PIECES[7].id; // start with 8x9
+      let activeW = 8;
+      let activeH = 9;
+      let hoverCell = null;
+      let checkpoint = null;
+      let flashNote = null;
+      let boardW = 480;
+      let boardH = 450;
+      let cellPx = 30;
+
+      function usedIds() {
+        const set = new Set();
+        for (const q of placed) set.add(q.id);
+        return set;
+      }
+
+      function pickNextAvailableId(used) {
+        if (activeId && !used.has(activeId)) return activeId;
+        for (let i = PIECES.length - 1; i >= 0; i--) {
+          if (!used.has(PIECES[i].id)) return PIECES[i].id;
+        }
+        return null;
+      }
+
+      function setActivePiece(id) {
+        const spec = PIECE_MAP[id];
+        if (!spec) return;
+        activeId = id;
+        activeW = spec.baseW;
+        activeH = spec.baseH;
+      }
+
+      function rotateActive() {
+        if (!activeId) return;
+        const tmp = activeW;
+        activeW = activeH;
+        activeH = tmp;
+        flashNote = "Rotated active piece to " + activeW + "\u00d7" + activeH + ".";
+        render();
+      }
+
+      function buildTray() {
+        const used = usedIds();
+        tray.innerHTML = "";
+
+        for (const spec of PIECES) {
+          const isUsed = used.has(spec.id);
+          const isActive = !isUsed && activeId === spec.id;
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.disabled = isUsed;
+          btn.className = "piece-btn" + (isActive ? " active" : "");
+          btn.style.borderColor = isActive ? "#ffffff" : spec.color;
+          btn.style.background = isActive ? spec.color : "#1e2636";
+          btn.style.color = isActive ? (spec.darkText ? "#111827" : "#ffffff") : "#e6edf3";
+
+          const label = document.createElement("span");
+          label.textContent = isActive ? (activeW + "\u00d7" + activeH) : (spec.baseW + "\u00d7" + spec.baseH);
+
+          const badge = document.createElement("span");
+          badge.className = "count";
+          badge.textContent = isUsed ? "used" : "1";
+
+          btn.appendChild(label);
+          btn.appendChild(badge);
+          btn.addEventListener("click", () => {
+            setActivePiece(spec.id);
+            flashNote = null;
+            buildTray();
+            render();
+          });
+          tray.appendChild(btn);
+        }
+
+        const rotateBtn = document.createElement("button");
+        rotateBtn.type = "button";
+        rotateBtn.className = "piece-btn utility";
+        rotateBtn.textContent = "Rotate (R)";
+        rotateBtn.disabled = !activeId || used.has(activeId);
+        rotateBtn.addEventListener("click", rotateActive);
+        tray.appendChild(rotateBtn);
+
+        const autoBtn = document.createElement("button");
+        autoBtn.type = "button";
+        autoBtn.className = "piece-btn utility";
+        autoBtn.textContent = "Auto-Pick";
+        autoBtn.addEventListener("click", () => {
+          const next = pickNextAvailableId(usedIds());
+          if (next) {
+            setActivePiece(next);
+            flashNote = null;
+          } else {
+            activeId = null;
+            flashNote = "All 8 rectangles are on the board.";
+          }
+          buildTray();
+          render();
+        });
+        tray.appendChild(autoBtn);
+
+        const eraseBtn = document.createElement("button");
+        eraseBtn.type = "button";
+        eraseBtn.className = "piece-btn eraser" + (activeId === null ? " active" : "");
+        eraseBtn.style.gridColumn = "span 2";
+        eraseBtn.textContent = "Erase";
+        eraseBtn.addEventListener("click", () => {
+          activeId = null;
+          flashNote = null;
+          buildTray();
+          render();
+        });
+        tray.appendChild(eraseBtn);
+      }
+
+      function canPlace(r, c, w, h) {
+        if (r < 0 || c < 0 || c + w > COLS || r + h > ROWS) return false;
+        for (const q of placed) {
+          const overlap =
+            c < q.c + q.w &&
+            c + w > q.c &&
+            r < q.r + q.h &&
+            r + h > q.r;
+          if (overlap) return false;
+        }
+        return true;
+      }
+
+      function findRectAt(r, c) {
+        for (let i = placed.length - 1; i >= 0; i--) {
+          const q = placed[i];
+          if (r >= q.r && r < q.r + q.h && c >= q.c && c < q.c + q.w) return i;
+        }
+        return -1;
+      }
+
+      function filledCells() {
+        let sum = 0;
+        for (const q of placed) sum += q.w * q.h;
+        return sum;
+      }
+
+      function updateButtons() {
+        btnUndo.disabled = placed.length === 0;
+        btnRestore.disabled = checkpoint === null;
+      }
+
+      function resizeCanvas() {
+        const dpr = Math.min(Math.max(window.devicePixelRatio || 1, 1), 3);
+        const vv = window.visualViewport;
+        const vw = vv && vv.width ? vv.width : (document.documentElement.clientWidth || window.innerWidth || 360);
+        const vh = vv && vv.height ? vv.height : (document.documentElement.clientHeight || window.innerHeight || 640);
+        const chrome =
+          (topbar ? topbar.offsetHeight : 22) +
+          lblStats.offsetHeight +
+          lblInfo.offsetHeight +
+          tray.offsetHeight +
+          (controls ? controls.offsetHeight : 40) +
+          64;
+
+        const maxW = Math.min(vw - 24, 520);
+        const maxH = Math.max(210, vh - chrome);
+        cellPx = Math.max(15, Math.floor(Math.min(maxW / COLS, maxH / ROWS)));
+        boardW = cellPx * COLS;
+        boardH = cellPx * ROWS;
+
+        canvas.style.width = boardW + "px";
+        canvas.style.height = boardH + "px";
+        canvas.width = Math.round(boardW * dpr);
+        canvas.height = Math.round(boardH * dpr);
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        render();
+      }
+
+      function render() {
+        ctx.clearRect(0, 0, boardW, boardH);
+
+        // Background grid
+        ctx.strokeStyle = "#2b3648";
+        ctx.lineWidth = 1;
+        for (let c = 0; c <= COLS; c++) {
+          const x = Math.round(c * cellPx) + 0.5;
+          ctx.beginPath();
+          ctx.moveTo(x, 0);
+          ctx.lineTo(x, boardH);
+          ctx.stroke();
+        }
+        for (let r = 0; r <= ROWS; r++) {
+          const y = Math.round(r * cellPx) + 0.5;
+          ctx.beginPath();
+          ctx.moveTo(0, y);
+          ctx.lineTo(boardW, y);
+          ctx.stroke();
+        }
+
+        // Placed rectangles
+        for (const q of placed) {
+          const spec = PIECE_MAP[q.id];
+          const x = q.c * cellPx;
+          const y = q.r * cellPx;
+          const w = q.w * cellPx;
+          const h = q.h * cellPx;
+
+          ctx.fillStyle = spec ? spec.color : "#64748b";
+          ctx.fillRect(x + 1, y + 1, w - 2, h - 2);
+
+          ctx.strokeStyle = "#000000";
+          ctx.lineWidth = 2.2;
+          ctx.strokeRect(x + 1.1, y + 1.1, w - 2.2, h - 2.2);
+
+          ctx.fillStyle = spec && spec.darkText ? "#111827" : "#ffffff";
+          const fontSize = Math.max(10, Math.min(24, Math.round(Math.min(w, h) * 0.34)));
+          ctx.font = "800 " + fontSize + "px -apple-system, BlinkMacSystemFont, sans-serif";
+          ctx.textAlign = "center";
+          ctx.textBaseline = "middle";
+          ctx.fillText(q.w + "\u00d7" + q.h, x + w / 2, y + h / 2 + 0.5);
+        }
+
+        // Hover preview
+        const used = usedIds();
+        if (hoverCell && activeId && !used.has(activeId)) {
+          const ok = canPlace(hoverCell.r, hoverCell.c, activeW, activeH);
+          const x = hoverCell.c * cellPx;
+          const y = hoverCell.r * cellPx;
+          const w = activeW * cellPx;
+          const h = activeH * cellPx;
+          ctx.save();
+          ctx.fillStyle = ok ? "rgba(80, 200, 120, 0.28)" : "rgba(248, 113, 113, 0.28)";
+          ctx.strokeStyle = ok ? "#50c878" : "#f87171";
+          ctx.lineWidth = 2;
+          ctx.fillRect(x + 1, y + 1, w - 2, h - 2);
+          ctx.strokeRect(x + 1, y + 1, w - 2, h - 2);
+          ctx.restore();
+        }
+
+        const filled = filledCells();
+        const solved = filled === TOTAL && placed.length === TOTAL_PIECES;
+
+        lblStats.textContent = "Filled: " + filled + " / " + TOTAL + " \u00b7 Placed: " + placed.length + " / " + TOTAL_PIECES;
+        lblStats.style.color = solved ? "#50c878" : "#e6edf3";
+
+        if (solved) {
+          lblInfo.textContent = "Solved! All 8 rectangles fill the 16\u00d715 board.";
+          lblInfo.style.color = "#50c878";
+        } else if (flashNote) {
+          lblInfo.textContent = flashNote;
+          lblInfo.style.color = "#7dd3fc";
+        } else if (activeId === null) {
+          lblInfo.textContent = "Erase mode: tap any placed rectangle to return it to the tray.";
+          lblInfo.style.color = "#fca5a5";
+        } else if (used.has(activeId)) {
+          lblInfo.textContent = "Piece already placed \u2014 pick another, Erase, or Auto-Pick.";
+          lblInfo.style.color = "#fde68a";
+        } else {
+          lblInfo.textContent = "Placing " + activeW + "\u00d7" + activeH + " (Rotate for " + activeH + "\u00d7" + activeW + ").";
+          lblInfo.style.color = "#9fb3c8";
+        }
+
+        updateButtons();
+      }
+
+      function pointerToCell(e) {
+        const rect = canvas.getBoundingClientRect();
+        if (!rect.width || !rect.height) return null;
+        const x = ((e.clientX - rect.left) * boardW) / rect.width;
+        const y = ((e.clientY - rect.top) * boardH) / rect.height;
+        const c = Math.floor(x / cellPx);
+        const r = Math.floor(y / cellPx);
+        if (r < 0 || r >= ROWS || c < 0 || c >= COLS) return null;
+        return { r, c };
+      }
+
+      canvas.addEventListener("contextmenu", (e) => {
+        e.preventDefault();
+        const cell = pointerToCell(e);
+        if (!cell) return;
+        const idx = findRectAt(cell.r, cell.c);
+        if (idx !== -1) {
+          placed.splice(idx, 1);
+          flashNote = null;
+          buildTray();
+          render();
+        }
+      });
+
+      canvas.addEventListener("pointermove", (e) => {
+        if (e.pointerType === "mouse") {
+          hoverCell = pointerToCell(e);
+          render();
+        }
+      });
+
+      canvas.addEventListener("pointerleave", () => {
+        hoverCell = null;
+        render();
+      });
+
+      canvas.addEventListener("pointerdown", (e) => {
+        if (e.pointerType === "mouse" && e.button !== 0) return;
+        const cell = pointerToCell(e);
+        if (!cell) return;
+        flashNote = null;
+
+        if (activeId === null) {
+          const idx = findRectAt(cell.r, cell.c);
+          if (idx !== -1) {
+            placed.splice(idx, 1);
+            buildTray();
+            render();
+          }
+          return;
+        }
+
+        const used = usedIds();
+        if (used.has(activeId)) {
+          flashNote = "That rectangle is already placed.";
+          render();
+          return;
+        }
+
+        if (canPlace(cell.r, cell.c, activeW, activeH)) {
+          placed.push({ r: cell.r, c: cell.c, w: activeW, h: activeH, id: activeId });
+          const next = pickNextAvailableId(usedIds());
+          if (next) {
+            setActivePiece(next);
+          } else {
+            activeId = null;
+          }
+          buildTray();
+          render();
+        } else {
+          flashNote = activeW + "\u00d7" + activeH + " doesn't fit there (try Rotate or another cell).";
+          render();
+        }
+      });
+
+      document.addEventListener("keydown", (e) => {
+        if (e.key === "r" || e.key === "R") {
+          rotateActive();
+        }
+      });
+
+      btnUndo.addEventListener("click", () => {
+        if (placed.length === 0) return;
+        const removed = placed.pop();
+        setActivePiece(removed.id);
+        flashNote = null;
+        buildTray();
+        render();
+      });
+
+      btnClear.addEventListener("click", () => {
+        placed = [];
+        setActivePiece(PIECES[7].id);
+        flashNote = null;
+        buildTray();
+        render();
+      });
+
+      btnSave.addEventListener("click", () => {
+        checkpoint = {
+          placed: placed.map(q => ({ r: q.r, c: q.c, w: q.w, h: q.h, id: q.id })),
+          activeId,
+          activeW,
+          activeH
+        };
+        flashNote = "Checkpoint saved (" + filledCells() + "/" + TOTAL + ", " + placed.length + "/8).";
+        render();
+      });
+
+      btnRestore.addEventListener("click", () => {
+        if (!checkpoint) return;
+        placed = checkpoint.placed.map(q => ({ r: q.r, c: q.c, w: q.w, h: q.h, id: q.id }));
+        activeId = checkpoint.activeId;
+        activeW = checkpoint.activeW;
+        activeH = checkpoint.activeH;
+        flashNote = "Checkpoint restored (" + filledCells() + "/" + TOTAL + ", " + placed.length + "/8).";
+        buildTray();
+        render();
+      });
+
+      window.addEventListener("resize", resizeCanvas);
+      if (window.visualViewport) {
+        window.visualViewport.addEventListener("resize", resizeCanvas);
+      }
+
+      buildTray();
+      resizeCanvas();
+    })();
+  </script>
+</body>
+</html>
