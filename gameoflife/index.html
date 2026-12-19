@@ -1,159 +1,441 @@
-<!doctype html>
-<html lang="es">
+<!DOCTYPE html>
+<html lang="en">
 <head>
-  <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Juego de la vida de Conway</title>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>Game of Life</title>
   <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 100%;
+      min-height: 100svh;
+      background: #141923;
+      color: #e6edf3;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      overflow-x: hidden;
+    }
     body {
-      margin: 0;
-      padding: 20px;
-      font-family: system-ui, sans-serif;
-      background: #111;
-      color: #eee;
       display: flex;
       flex-direction: column;
       align-items: center;
-      gap: 12px;
+      padding: max(12px, env(safe-area-inset-top)) 12px max(16px, env(safe-area-inset-bottom));
+      gap: 8px;
+    }
+    .topbar {
+      width: 100%;
+      max-width: 480px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 0.85rem;
+    }
+    .topbar a {
+      color: #9fb3c8;
+      text-decoration: none;
+    }
+    .stats {
+      font-size: 1.05rem;
+      font-weight: 700;
+      text-align: center;
+    }
+    .info {
+      font-size: 0.85rem;
+      color: #9fb3c8;
+      text-align: center;
+      max-width: 480px;
+      min-height: 1.25em;
+    }
+    canvas {
+      background: #1e2636;
+      border-radius: 8px;
+      display: block;
+      cursor: crosshair;
+      touch-action: none;
+      -webkit-tap-highlight-color: transparent;
     }
     .controls {
       display: flex;
-      flex-wrap: wrap;
       gap: 8px;
-      align-items: center;
+      width: 100%;
+      max-width: 480px;
+      justify-content: center;
     }
-    button {
-      padding: 6px 12px;
-      border: 1px solid #444;
-      background: #222;
-      color: #fff;
-      border-radius: 6px;
+    .controls-secondary {
+      display: flex;
+      gap: 8px;
+      width: 100%;
+      max-width: 480px;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 0.85rem;
+      color: #9fb3c8;
+    }
+    .speed-wrap {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex: 1 1 auto;
+    }
+    input[type="range"] {
+      flex: 1 1 auto;
+      accent-color: #50c878;
       cursor: pointer;
     }
-    button:hover { background: #333; }
-    canvas {
-      border: 1px solid #444;
-      background: #000;
-      cursor: crosshair;
+    button {
+      border: none;
+      border-radius: 6px;
+      padding: 10px 10px;
+      font-size: 0.9rem;
+      font-weight: 700;
+      cursor: pointer;
+      color: #ffffff;
+      background: #2b3648;
+      flex: 1 1 0;
+    }
+    button:active:not(:disabled) { opacity: 0.85; }
+    button:disabled {
+      opacity: 0.42;
+      cursor: default;
+    }
+    button.play-btn { background: #2e6f40; }
+    button.pause-btn { background: #9a5b13; }
+    button.sm-btn {
+      padding: 6px 10px;
+      font-size: 0.8rem;
+      flex: 0 0 auto;
     }
   </style>
 </head>
 <body>
-  <div class="controls">
-    <button id="toggle">Iniciar</button>
-    <button id="step">Siguiente</button>
-    <button id="random">Aleatorio</button>
-    <button id="clear">Limpiar</button>
-    <span id="gen">Generación: 0</span>
+  <div id="topbar" class="topbar">
+    <a href="../index.html">&larr; Games</a>
+    <span>Conway's Game of Life</span>
   </div>
-  <canvas id="grid" width="600" height="400"></canvas>
+  <div id="stats" class="stats">Gen: 0 &middot; Pop: 0</div>
+  <div id="info" class="info">Tap or drag to draw cells. Edges wrap around.</div>
+  <canvas id="board"></canvas>
+
+  <div id="controls" class="controls">
+    <button id="btnPlay" type="button" class="play-btn">Play</button>
+    <button id="btnStep" type="button">Step</button>
+    <button id="btnRandom" type="button">Random</button>
+    <button id="btnClear" type="button">Clear</button>
+  </div>
+
+  <div id="controls2" class="controls-secondary">
+    <div class="speed-wrap">
+      <span>Speed</span>
+      <input id="speed" type="range" min="1" max="20" value="8" />
+      <span id="speedVal">8/s</span>
+    </div>
+    <button id="btnGlider" type="button" class="sm-btn">Glider</button>
+    <button id="btnPulsar" type="button" class="sm-btn">Pulsar</button>
+  </div>
 
   <script>
-    const cellSize = 10;
-    const canvas = document.getElementById('grid');
-    const ctx = canvas.getContext('2d');
-    const cols = Math.floor(canvas.width / cellSize);
-    const rows = Math.floor(canvas.height / cellSize);
+    (function () {
+      const ROWS = 28;
+      const COLS = 28;
 
-    let grid = createGrid();
-    let running = false;
-    let generation = 0;
-    let drawing = false;
+      const topbar = document.getElementById("topbar");
+      const lblStats = document.getElementById("stats");
+      const lblInfo = document.getElementById("info");
+      const canvas = document.getElementById("board");
+      const ctx = canvas ? canvas.getContext("2d") : null;
+      const controls = document.getElementById("controls");
+      const controls2 = document.getElementById("controls2");
 
-    function createGrid(random = false) {
-      return Array.from({ length: rows }, () =>
-        Array.from({ length: cols }, () => (random && Math.random() < 0.3 ? 1 : 0))
-      );
-    }
+      const btnPlay = document.getElementById("btnPlay");
+      const btnStep = document.getElementById("btnStep");
+      const btnRandom = document.getElementById("btnRandom");
+      const btnClear = document.getElementById("btnClear");
+      const btnGlider = document.getElementById("btnGlider");
+      const btnPulsar = document.getElementById("btnPulsar");
+      const rngSpeed = document.getElementById("speed");
+      const lblSpeed = document.getElementById("speedVal");
 
-    function draw() {
-      ctx.clearRect(0, 0, canvas.width, canvas.height);
-      ctx.fillStyle = '#38bdf8';
-      for (let r = 0; r < rows; r++) {
-        for (let c = 0; c < cols; c++) {
-          if (grid[r][c]) {
-            ctx.fillRect(c * cellSize, r * cellSize, cellSize - 1, cellSize - 1);
+      if (!canvas || !ctx || !lblStats || !lblInfo) return;
+
+      let grid = createGrid();
+      let nextGrid = createGrid();
+      let generation = 0;
+      let population = 0;
+      let running = false;
+      let fps = Number(rngSpeed.value) || 8;
+      let boardPx = 364;
+      let cellPx = boardPx / COLS;
+
+      let drawing = false;
+      let drawValue = 1;
+      let lastCellKey = null;
+      let lastTick = 0;
+
+      function createGrid() {
+        return Array.from({ length: ROWS }, () => new Uint8Array(COLS));
+      }
+
+      function countPop() {
+        let p = 0;
+        for (let r = 0; r < ROWS; r++) {
+          for (let c = 0; c < COLS; c++) {
+            p += grid[r][c];
           }
         }
+        return p;
       }
-      document.getElementById('gen').textContent = `Generación: ${generation}`;
-    }
 
-    function countNeighbors(r, c) {
-      let sum = 0;
-      for (let dr = -1; dr <= 1; dr++) {
-        for (let dc = -1; dc <= 1; dc++) {
-          if (dr === 0 && dc === 0) continue;
-          const nr = (r + dr + rows) % rows;
-          const nc = (c + dc + cols) % cols;
-          sum += grid[nr][nc];
+      function step() {
+        let changed = false;
+        let pop = 0;
+
+        for (let r = 0; r < ROWS; r++) {
+          const rUp = (r - 1 + ROWS) % ROWS;
+          const rDn = (r + 1) % ROWS;
+          for (let c = 0; c < COLS; c++) {
+            const cLt = (c - 1 + COLS) % COLS;
+            const cRt = (c + 1) % COLS;
+
+            const neighbors =
+              grid[rUp][cLt] + grid[rUp][c] + grid[rUp][cRt] +
+              grid[r][cLt]                  + grid[r][cRt] +
+              grid[rDn][cLt] + grid[rDn][c] + grid[rDn][cRt];
+
+            const alive = grid[r][c];
+            const next = (alive && (neighbors === 2 || neighbors === 3)) || (!alive && neighbors === 3) ? 1 : 0;
+            nextGrid[r][c] = next;
+            pop += next;
+            if (next !== alive) changed = true;
+          }
+        }
+
+        const tmp = grid;
+        grid = nextGrid;
+        nextGrid = tmp;
+        generation++;
+        population = pop;
+
+        if (!changed && running) {
+          setRunning(false);
+          lblInfo.textContent = population === 0 ? "Extinct! Draw or tap Random." : "Stable state reached.";
+        }
+        render();
+      }
+
+      function setRunning(state) {
+        running = state;
+        btnPlay.textContent = running ? "Pause" : "Play";
+        btnPlay.className = running ? "pause-btn" : "play-btn";
+        btnStep.disabled = running;
+        if (running) {
+          lastTick = performance.now();
+          lblInfo.textContent = "Running... tap or drag to toggle cells.";
         }
       }
-      return sum;
-    }
 
-    function nextGeneration() {
-      const next = createGrid(false);
-      for (let r = 0; r < rows; r++) {
-        for (let c = 0; c < cols; c++) {
-          const n = countNeighbors(r, c);
-          if (grid[r][c] === 1 && (n === 2 || n === 3)) next[r][c] = 1;
-          else if (grid[r][c] === 0 && n === 3) next[r][c] = 1;
+      function randomize() {
+        for (let r = 0; r < ROWS; r++) {
+          for (let c = 0; c < COLS; c++) {
+            grid[r][c] = Math.random() < 0.28 ? 1 : 0;
+          }
         }
+        generation = 0;
+        population = countPop();
+        lblInfo.textContent = "Random soup generated.";
+        render();
       }
-      grid = next;
-      generation++;
-      draw();
-    }
 
-    function toggleCellFromEvent(e) {
-      const rect = canvas.getBoundingClientRect();
-      const c = Math.floor((e.clientX - rect.left) / cellSize);
-      const r = Math.floor((e.clientY - rect.top) / cellSize);
-      if (r >= 0 && r < rows && c >= 0 && c < cols) {
-        grid[r][c] = 1;
-        draw();
+      function clearBoard() {
+        setRunning(false);
+        for (let r = 0; r < ROWS; r++) {
+          grid[r].fill(0);
+        }
+        generation = 0;
+        population = 0;
+        lblInfo.textContent = "Tap or drag to draw cells. Edges wrap around.";
+        render();
       }
-    }
 
-    canvas.addEventListener('mousedown', (e) => { drawing = true; toggleCellFromEvent(e); });
-    canvas.addEventListener('mousemove', (e) => { if (drawing) toggleCellFromEvent(e); });
-    window.addEventListener('mouseup', () => { drawing = false; });
+      function stampPattern(pattern, name) {
+        setRunning(false);
+        for (let r = 0; r < ROWS; r++) grid[r].fill(0);
+        const h = pattern.length;
+        const w = pattern[0].length;
+        const sr = Math.floor((ROWS - h) / 2);
+        const sc = Math.floor((COLS - w) / 2);
+        for (let r = 0; r < h; r++) {
+          for (let c = 0; c < w; c++) {
+            if (pattern[r][c]) {
+              grid[(sr + r + ROWS) % ROWS][(sc + c + COLS) % COLS] = 1;
+            }
+          }
+        }
+        generation = 0;
+        population = countPop();
+        lblInfo.textContent = name + " loaded. Tap Play!";
+        render();
+      }
 
-    const toggleBtn = document.getElementById('toggle');
-    toggleBtn.addEventListener('click', () => {
-      running = !running;
-      toggleBtn.textContent = running ? 'Pausar' : 'Iniciar';
-    });
+      function loadGlider() {
+        stampPattern([
+          [0, 1, 0],
+          [0, 0, 1],
+          [1, 1, 1]
+        ], "Glider");
+      }
 
-    document.getElementById('step').addEventListener('click', () => {
-      running = false;
-      toggleBtn.textContent = 'Iniciar';
-      nextGeneration();
-    });
+      function loadPulsar() {
+        stampPattern([
+          [0,0,1,1,1,0,0,0,1,1,1,0,0],
+          [0,0,0,0,0,0,0,0,0,0,0,0,0],
+          [1,0,0,0,0,1,0,1,0,0,0,0,1],
+          [1,0,0,0,0,1,0,1,0,0,0,0,1],
+          [1,0,0,0,0,1,0,1,0,0,0,0,1],
+          [0,0,1,1,1,0,0,0,1,1,1,0,0],
+          [0,0,0,0,0,0,0,0,0,0,0,0,0],
+          [0,0,1,1,1,0,0,0,1,1,1,0,0],
+          [1,0,0,0,0,1,0,1,0,0,0,0,1],
+          [1,0,0,0,0,1,0,1,0,0,0,0,1],
+          [1,0,0,0,0,1,0,1,0,0,0,0,1],
+          [0,0,0,0,0,0,0,0,0,0,0,0,0],
+          [0,0,1,1,1,0,0,0,1,1,1,0,0]
+        ], "Pulsar");
+      }
 
-    document.getElementById('random').addEventListener('click', () => {
-      grid = createGrid(true);
-      generation = 0;
-      draw();
-    });
+      function resizeCanvas() {
+        const dpr = Math.min(Math.max(window.devicePixelRatio || 1, 1), 3);
+        const vv = window.visualViewport;
+        const w = vv && vv.width ? vv.width : (document.documentElement.clientWidth || window.innerWidth || 360);
+        const h = vv && vv.height ? vv.height : (document.documentElement.clientHeight || window.innerHeight || 640);
+        const chrome =
+          (topbar ? topbar.offsetHeight : 22) +
+          lblStats.offsetHeight +
+          lblInfo.offsetHeight +
+          (controls ? controls.offsetHeight : 40) +
+          (controls2 ? controls2.offsetHeight : 32) +
+          60;
 
-    document.getElementById('clear').addEventListener('click', () => {
-      running = false;
-      toggleBtn.textContent = 'Iniciar';
-      grid = createGrid(false);
-      generation = 0;
-      draw();
-    });
+        boardPx = Math.max(240, Math.floor(Math.min(w - 24, h - chrome, 448)));
+        cellPx = boardPx / COLS;
 
-    function loop() {
-      if (running) nextGeneration();
-      setTimeout(() => requestAnimationFrame(loop), 90);
-    }
+        canvas.style.width = boardPx + "px";
+        canvas.style.height = boardPx + "px";
+        canvas.width = Math.round(boardPx * dpr);
+        canvas.height = Math.round(boardPx * dpr);
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        render();
+      }
 
-    grid = createGrid(true);
-    draw();
-    loop();
+      function render() {
+        ctx.clearRect(0, 0, boardPx, boardPx);
+
+        // Grid lines
+        ctx.strokeStyle = "#263142";
+        ctx.lineWidth = 0.75;
+        ctx.beginPath();
+        for (let i = 1; i < COLS; i++) {
+          const x = i * cellPx;
+          ctx.moveTo(x, 0);
+          ctx.lineTo(x, boardPx);
+        }
+        for (let i = 1; i < ROWS; i++) {
+          const y = i * cellPx;
+          ctx.moveTo(0, y);
+          ctx.lineTo(boardPx, y);
+        }
+        ctx.stroke();
+
+        // Live cells
+        ctx.fillStyle = "#50c878";
+        const pad = cellPx > 10 ? 1.2 : 0.6;
+        const sz = Math.max(1, cellPx - pad * 2);
+        for (let r = 0; r < ROWS; r++) {
+          for (let c = 0; c < COLS; c++) {
+            if (grid[r][c]) {
+              ctx.fillRect(c * cellPx + pad, r * cellPx + pad, sz, sz);
+            }
+          }
+        }
+
+        lblStats.textContent = "Gen: " + generation + " \u00b7 Pop: " + population;
+      }
+
+      function pointerToCell(e) {
+        const rect = canvas.getBoundingClientRect();
+        if (!rect.width || !rect.height) return null;
+        const x = ((e.clientX - rect.left) * boardPx) / rect.width;
+        const y = ((e.clientY - rect.top) * boardPx) / rect.height;
+        const c = Math.floor(x / cellPx);
+        const r = Math.floor(y / cellPx);
+        if (r < 0 || r >= ROWS || c < 0 || c >= COLS) return null;
+        return { r, c };
+      }
+
+      canvas.addEventListener("pointerdown", (e) => {
+        if (e.pointerType === "mouse" && e.button !== 0) return;
+        const cell = pointerToCell(e);
+        if (!cell) return;
+        canvas.setPointerCapture(e.pointerId);
+        drawing = true;
+        drawValue = grid[cell.r][cell.c] ? 0 : 1;
+        lastCellKey = cell.r + "," + cell.c;
+        grid[cell.r][cell.c] = drawValue;
+        population = countPop();
+        render();
+      });
+
+      canvas.addEventListener("pointermove", (e) => {
+        if (!drawing) return;
+        const cell = pointerToCell(e);
+        if (!cell) return;
+        const key = cell.r + "," + cell.c;
+        if (key === lastCellKey) return;
+        lastCellKey = key;
+        if (grid[cell.r][cell.c] !== drawValue) {
+          grid[cell.r][cell.c] = drawValue;
+          population = countPop();
+          render();
+        }
+      });
+
+      function stopDraw() {
+        drawing = false;
+        lastCellKey = null;
+      }
+      canvas.addEventListener("pointerup", stopDraw);
+      canvas.addEventListener("pointercancel", stopDraw);
+
+      btnPlay.addEventListener("click", () => setRunning(!running));
+      btnStep.addEventListener("click", step);
+      btnRandom.addEventListener("click", randomize);
+      btnClear.addEventListener("click", clearBoard);
+      btnGlider.addEventListener("click", loadGlider);
+      btnPulsar.addEventListener("click", loadPulsar);
+
+      rngSpeed.addEventListener("input", () => {
+        fps = Number(rngSpeed.value) || 8;
+        lblSpeed.textContent = fps + "/s";
+      });
+
+      function loop(ts) {
+        if (running) {
+          const interval = 1000 / fps;
+          if (ts - lastTick >= interval) {
+            lastTick = ts;
+            step();
+          }
+        }
+        requestAnimationFrame(loop);
+      }
+
+      window.addEventListener("resize", resizeCanvas);
+      if (window.visualViewport) {
+        window.visualViewport.addEventListener("resize", resizeCanvas);
+      }
+
+      loadGlider();
+      resizeCanvas();
+      requestAnimationFrame(loop);
+    })();
   </script>
 </body>
 </html>
