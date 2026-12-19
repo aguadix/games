@@ -1,0 +1,516 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>Tilt Maze 18×12</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 100%;
+      min-height: 100svh;
+      background: #141923;
+      color: #e6edf3;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      overflow-x: hidden;
+    }
+    body {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      padding: max(12px, env(safe-area-inset-top)) 12px max(16px, env(safe-area-inset-bottom));
+      gap: 8px;
+    }
+    .topbar {
+      width: 100%;
+      max-width: 480px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 0.85rem;
+    }
+    .topbar a { color: #9fb3c8; text-decoration: none; }
+    .stats { font-size: 1.05rem; font-weight: 700; text-align: center; }
+    .info {
+      font-size: 0.85rem;
+      color: #9fb3c8;
+      text-align: center;
+      max-width: 480px;
+      min-height: 1.25em;
+    }
+    canvas {
+      background: #000000;
+      border-radius: 8px;
+      display: block;
+      touch-action: none;
+      -webkit-tap-highlight-color: transparent;
+    }
+    .controls {
+      display: flex;
+      gap: 8px;
+      width: 100%;
+      max-width: 480px;
+      justify-content: center;
+    }
+    button {
+      border: none;
+      border-radius: 6px;
+      padding: 10px 12px;
+      font-size: 0.9rem;
+      font-weight: 700;
+      cursor: pointer;
+      color: #ffffff;
+      background: #2b3648;
+      flex: 1 1 0;
+    }
+    button:active { opacity: 0.85; }
+  </style>
+</head>
+<body>
+  <div id="topbar" class="topbar">
+    <a href="../index.html">&larr; Games</a>
+    <span>Tilt Maze 18&times;12</span>
+  </div>
+  <div id="stats" class="stats">Time: 0s &middot; Best: -</div>
+  <div id="info" class="info">Tilt phone to roll (or drag on canvas). Avoid red holes.</div>
+  <canvas id="board"></canvas>
+  <div id="controls" class="controls">
+    <button id="btnTilt" type="button">Enable Tilt</button>
+    <button id="btnCal" type="button">Calibrate</button>
+    <button id="btnNew" type="button">New Maze</button>
+  </div>
+
+  <script>
+    (function () {
+      const ROWS = 18;
+      const COLS = 12;
+      const WALL = 1;
+      const OPEN = 0;
+      const MAX_TRAPS = 5;
+      const BEST_KEY = "aguadix_tiltmaze_best_sec_v1";
+
+      const topbar = document.getElementById("topbar");
+      const lblStats = document.getElementById("stats");
+      const lblInfo = document.getElementById("info");
+      const canvas = document.getElementById("board");
+      const ctx = canvas ? canvas.getContext("2d") : null;
+      const controls = document.getElementById("controls");
+      const btnTilt = document.getElementById("btnTilt");
+      const btnCal = document.getElementById("btnCal");
+      const btnNew = document.getElementById("btnNew");
+
+      if (!canvas || !ctx || !lblStats || !lblInfo) return;
+
+      let grid = [];
+      let traps = [];
+      const start = { r: 1, c: 1 };
+      const goal = { r: 16, c: 10 };
+
+      // Position and velocity in cell units
+      let ball = { x: 1.5, y: 1.5, vx: 0, vy: 0, r: 0.30 };
+      let tilt = { ax: 0, ay: 0 };
+      let rawOrientation = { beta: null, gamma: null };
+      let zeroOrientation = { beta: 35, gamma: 0 };
+      let tiltEnabled = false;
+      let pointerPull = null;
+
+      let startTs = null;
+      let elapsedSec = 0;
+      let won = false;
+      let fellTimer = 0;
+      let bestSec = loadBest();
+
+      let cellPx = 28;
+      let boardW = COLS * cellPx;
+      let boardH = ROWS * cellPx;
+      let lastTs = 0;
+
+      function loadBest() {
+        try {
+          const v = Number(localStorage.getItem(BEST_KEY) || 0);
+          return Number.isFinite(v) && v > 0 ? Math.floor(v) : null;
+        } catch (_) { return null; }
+      }
+
+      function saveBest(sec) {
+        try { localStorage.setItem(BEST_KEY, String(sec)); } catch (_) {}
+      }
+
+      function getShortestPathSet() {
+        const key = (r, c) => r + "," + c;
+        const parent = new Map();
+        const queue = [[start.r, start.c]];
+        parent.set(key(start.r, start.c), null);
+
+        while (queue.length > 0) {
+          const [r, c] = queue.shift();
+          if (r === goal.r && c === goal.c) break;
+          for (const [dr, dc] of [[1,0],[-1,0],[0,1],[0,-1]]) {
+            const nr = r + dr, nc = c + dc;
+            const k = key(nr, nc);
+            if (nr >= 0 && nr < ROWS && nc >= 0 && nc < COLS && grid[nr][nc] === OPEN && !parent.has(k)) {
+              parent.set(k, [r, c]);
+              queue.push([nr, nc]);
+            }
+          }
+        }
+
+        const pathSet = new Set();
+        let cur = [goal.r, goal.c];
+        while (cur) {
+          pathSet.add(key(cur[0], cur[1]));
+          cur = parent.get(key(cur[0], cur[1]));
+        }
+        return pathSet;
+      }
+
+      function placeTraps() {
+        const onPath = getShortestPathSet();
+        const candidates = [];
+        for (let r = 1; r < ROWS - 1; r++) {
+          for (let c = 1; c < COLS - 1; c++) {
+            if (grid[r][c] !== OPEN) continue;
+            if (onPath.has(r + "," + c)) continue;
+            if (Math.hypot(r - start.r, c - start.c) < 2.2) continue;
+            if (Math.hypot(r - goal.r, c - goal.c) < 2.2) continue;
+            candidates.push({ r, c });
+          }
+        }
+        for (let i = candidates.length - 1; i > 0; i--) {
+          const j = Math.floor(Math.random() * (i + 1));
+          [candidates[i], candidates[j]] = [candidates[j], candidates[i]];
+        }
+        traps = candidates.slice(0, MAX_TRAPS);
+      }
+
+      function generateMaze() {
+        grid = Array.from({ length: ROWS }, () => Array(COLS).fill(WALL));
+        const stack = [[start.r, start.c]];
+        grid[start.r][start.c] = OPEN;
+
+        while (stack.length > 0) {
+          const [r, c] = stack[stack.length - 1];
+          const dirs = [[-2, 0], [2, 0], [0, -2], [0, 2]];
+          for (let i = dirs.length - 1; i > 0; i--) {
+            const j = Math.floor(Math.random() * (i + 1));
+            [dirs[i], dirs[j]] = [dirs[j], dirs[i]];
+          }
+          let carved = false;
+          for (const [dr, dc] of dirs) {
+            const nr = r + dr, nc = c + dc;
+            if (nr >= 1 && nr < ROWS - 1 && nc >= 1 && nc < COLS - 1 && grid[nr][nc] === WALL) {
+              grid[r + dr / 2][c + dc / 2] = OPEN;
+              grid[nr][nc] = OPEN;
+              stack.push([nr, nc]);
+              carved = true;
+              break;
+            }
+          }
+          if (!carved) stack.pop();
+        }
+
+        grid[goal.r][goal.c] = OPEN;
+        grid[goal.r - 1][goal.c] = OPEN;
+        grid[goal.r][goal.c - 1] = OPEN;
+
+        placeTraps();
+        resetBall();
+        startTs = null;
+        elapsedSec = 0;
+        won = false;
+        fellTimer = 0;
+        lblInfo.textContent = tiltEnabled ? "Tilt active. Avoid red holes." : "Tap Enable Tilt or drag on canvas. Avoid red holes.";
+        lblInfo.style.color = "#9fb3c8";
+        render();
+      }
+
+      function resetBall() {
+        ball = { x: start.c + 0.5, y: start.r + 0.5, vx: 0, vy: 0, r: 0.30 };
+      }
+
+      function onOrientation(e) {
+        if (e.beta == null || e.gamma == null) return;
+        rawOrientation.beta = e.beta;
+        rawOrientation.gamma = e.gamma;
+        const dx = (e.gamma - zeroOrientation.gamma) / 28;
+        const dy = (e.beta - zeroOrientation.beta) / 28;
+        tilt.ax = Math.max(-1.4, Math.min(1.4, dx)) * 18;
+        tilt.ay = Math.max(-1.4, Math.min(1.4, dy)) * 18;
+      }
+
+      async function enableTilt() {
+        try {
+          if (typeof DeviceOrientationEvent !== "undefined" &&
+              typeof DeviceOrientationEvent.requestPermission === "function") {
+            const res = await DeviceOrientationEvent.requestPermission();
+            if (res !== "granted") {
+              lblInfo.textContent = "Motion permission denied; use drag.";
+              return;
+            }
+          }
+          window.addEventListener("deviceorientation", onOrientation, true);
+          tiltEnabled = true;
+          btnTilt.textContent = "Tilt On";
+          lblInfo.textContent = "Tilt active. Hold comfortably and tap Calibrate.";
+        } catch (_) {
+          lblInfo.textContent = "Tilt unavailable; drag on canvas to steer.";
+        }
+      }
+
+      btnTilt.addEventListener("click", enableTilt);
+      btnCal.addEventListener("click", () => {
+        if (rawOrientation.beta != null && rawOrientation.gamma != null) {
+          zeroOrientation.beta = rawOrientation.beta;
+          zeroOrientation.gamma = rawOrientation.gamma;
+          lblInfo.textContent = "Calibrated to current hold angle.";
+          lblInfo.style.color = "#9fb3c8";
+        }
+      });
+      btnNew.addEventListener("click", generateMaze);
+
+      canvas.addEventListener("pointerdown", (e) => {
+        pointerPull = { x: e.clientX, y: e.clientY };
+      });
+      canvas.addEventListener("pointermove", (e) => {
+        if (!pointerPull) return;
+        const dx = (e.clientX - pointerPull.x) / 45;
+        const dy = (e.clientY - pointerPull.y) / 45;
+        tilt.ax = Math.max(-1.4, Math.min(1.4, dx)) * 18;
+        tilt.ay = Math.max(-1.4, Math.min(1.4, dy)) * 18;
+      });
+      function clearPull() {
+        pointerPull = null;
+        if (!tiltEnabled) { tilt.ax = 0; tilt.ay = 0; }
+      }
+      canvas.addEventListener("pointerup", clearPull);
+      canvas.addEventListener("pointercancel", clearPull);
+
+      function resolveCircleWalls() {
+        const minR = Math.max(0, Math.floor(ball.y - ball.r - 1));
+        const maxR = Math.min(ROWS - 1, Math.ceil(ball.y + ball.r + 1));
+        const minC = Math.max(0, Math.floor(ball.x - ball.r - 1));
+        const maxC = Math.min(COLS - 1, Math.ceil(ball.x + ball.r + 1));
+
+        for (let r = minR; r <= maxR; r++) {
+          for (let c = minC; c <= maxC; c++) {
+            if (grid[r][c] !== WALL) continue;
+            const closestX = Math.max(c, Math.min(ball.x, c + 1));
+            const closestY = Math.max(r, Math.min(ball.y, r + 1));
+            const dx = ball.x - closestX;
+            const dy = ball.y - closestY;
+            const distSq = dx * dx + dy * dy;
+            if (distSq < ball.r * ball.r) {
+              const dist = Math.sqrt(distSq) || 0.0001;
+              const nx = dx / dist;
+              const ny = dy / dist;
+              const overlap = ball.r - dist;
+              ball.x += nx * overlap;
+              ball.y += ny * overlap;
+              const vn = ball.vx * nx + ball.vy * ny;
+              if (vn < 0) {
+                ball.vx -= 1.2 * vn * nx;
+                ball.vy -= 1.2 * vn * ny;
+              }
+            }
+          }
+        }
+      }
+
+      function stepPhysics(dt) {
+        if (won) return;
+        if (fellTimer > 0) {
+          fellTimer = Math.max(0, fellTimer - dt);
+          if (fellTimer === 0) {
+            resetBall();
+            lblInfo.textContent = "Avoid the red holes!";
+            lblInfo.style.color = "#9fb3c8";
+          }
+          return;
+        }
+
+        const speed = Math.hypot(tilt.ax, tilt.ay);
+        if (startTs === null && speed > 1.2) startTs = performance.now();
+
+        const subSteps = 4;
+        const h = dt / subSteps;
+        const damping = Math.pow(0.45, dt);
+
+        for (let i = 0; i < subSteps; i++) {
+          ball.vx += tilt.ax * h;
+          ball.vy += tilt.ay * h;
+          ball.x += ball.vx * h;
+          ball.y += ball.vy * h;
+          resolveCircleWalls();
+        }
+        ball.vx *= damping;
+        ball.vy *= damping;
+
+        // Hazard trap check
+        for (const t of traps) {
+          if (Math.hypot(ball.x - (t.c + 0.5), ball.y - (t.r + 0.5)) < 0.34) {
+            fellTimer = 0.45;
+            ball.vx = 0;
+            ball.vy = 0;
+            lblInfo.textContent = "Fell in a trap! Resetting...";
+            lblInfo.style.color = "#f87171";
+            return;
+          }
+        }
+
+        const gx = goal.c + 0.5;
+        const gy = goal.r + 0.5;
+        if (Math.hypot(ball.x - gx, ball.y - gy) < 0.42) {
+          won = true;
+          elapsedSec = startTs ? Math.floor((performance.now() - startTs) / 1000) : 0;
+          if (bestSec === null || elapsedSec < bestSec) {
+            bestSec = elapsedSec;
+            saveBest(bestSec);
+          }
+          lblInfo.textContent = "Goal! Solved in " + elapsedSec + "s. Tap New Maze.";
+          lblInfo.style.color = "#50c878";
+        }
+      }
+
+      function drawTiltOverlay() {
+        const radius = Math.max(16, Math.min(24, cellPx * 0.8));
+        const cx = boardW - radius - 8;
+        const cy = radius + 8;
+
+        ctx.save();
+        ctx.beginPath();
+        ctx.arc(cx, cy, radius, 0, Math.PI * 2);
+        ctx.fillStyle = "rgba(15, 23, 42, 0.72)";
+        ctx.fill();
+        ctx.lineWidth = 1.5;
+        ctx.strokeStyle = "rgba(159, 179, 200, 0.5)";
+        ctx.stroke();
+
+        // Normalize tilt vector (max magnitude ~25.2)
+        const mag = Math.hypot(tilt.ax, tilt.ay);
+        if (mag > 0.6) {
+          const maxLen = radius * 0.68;
+          const len = Math.min(maxLen, (mag / 25) * maxLen);
+          const nx = tilt.ax / mag;
+          const ny = tilt.ay / mag;
+          const tx = cx + nx * len;
+          const ty = cy + ny * len;
+
+          ctx.beginPath();
+          ctx.moveTo(cx, cy);
+          ctx.lineTo(tx, ty);
+          ctx.lineWidth = 2.2;
+          ctx.strokeStyle = "#38bdf8";
+          ctx.stroke();
+
+          // Arrowhead
+          const head = 5;
+          const angle = Math.atan2(ny, nx);
+          ctx.beginPath();
+          ctx.moveTo(tx, ty);
+          ctx.lineTo(tx - head * Math.cos(angle - 0.55), ty - head * Math.sin(angle - 0.55));
+          ctx.lineTo(tx - head * Math.cos(angle + 0.55), ty - head * Math.sin(angle + 0.55));
+          ctx.closePath();
+          ctx.fillStyle = "#38bdf8";
+          ctx.fill();
+        } else {
+          ctx.beginPath();
+          ctx.arc(cx, cy, 2.5, 0, Math.PI * 2);
+          ctx.fillStyle = "#9fb3c8";
+          ctx.fill();
+        }
+        ctx.restore();
+      }
+
+      function resizeCanvas() {
+        const dpr = Math.min(Math.max(window.devicePixelRatio || 1, 1), 3);
+        const vv = window.visualViewport;
+        const w = vv && vv.width ? vv.width : (document.documentElement.clientWidth || window.innerWidth || 360);
+        const h = vv && vv.height ? vv.height : (document.documentElement.clientHeight || window.innerHeight || 640);
+        const chrome = (topbar ? topbar.offsetHeight : 22) + lblStats.offsetHeight + lblInfo.offsetHeight + (controls ? controls.offsetHeight : 44) + 56;
+        cellPx = Math.max(16, Math.floor(Math.min((Math.min(w - 24, 480)) / COLS, Math.max(200, h - chrome) / ROWS)));
+        boardW = COLS * cellPx;
+        boardH = ROWS * cellPx;
+        canvas.style.width = boardW + "px";
+        canvas.style.height = boardH + "px";
+        canvas.width = Math.round(boardW * dpr);
+        canvas.height = Math.round(boardH * dpr);
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        render();
+      }
+
+      function render() {
+        ctx.clearRect(0, 0, boardW, boardH);
+        for (let r = 0; r < ROWS; r++) {
+          for (let c = 0; c < COLS; c++) {
+            const x = c * cellPx, y = r * cellPx;
+            if (grid[r][c] === WALL) {
+              ctx.fillStyle = "#000000";
+              ctx.fillRect(x, y, cellPx + 0.5, cellPx + 0.5);
+            } else {
+              ctx.fillStyle = "#1e2636";
+              ctx.fillRect(x, y, cellPx + 0.5, cellPx + 0.5);
+              ctx.strokeStyle = "#263142";
+              ctx.lineWidth = 0.5;
+              ctx.strokeRect(x, y, cellPx, cellPx);
+            }
+          }
+        }
+
+        // Hazard traps
+        for (const t of traps) {
+          const tx = (t.c + 0.5) * cellPx;
+          const ty = (t.r + 0.5) * cellPx;
+          ctx.beginPath();
+          ctx.arc(tx, ty, cellPx * 0.34, 0, Math.PI * 2);
+          ctx.fillStyle = "#090d14";
+          ctx.fill();
+          ctx.lineWidth = 2;
+          ctx.strokeStyle = "#ef4444";
+          ctx.stroke();
+        }
+
+        // Goal cell
+        const pad = Math.max(2, cellPx * 0.16);
+        ctx.fillStyle = "#50c878";
+        ctx.beginPath();
+        ctx.roundRect(goal.c * cellPx + pad, goal.r * cellPx + pad, cellPx - pad * 2, cellPx - pad * 2, Math.max(3, cellPx * 0.18));
+        ctx.fill();
+
+        // Marble
+        ctx.save();
+        ctx.globalAlpha = fellTimer > 0 ? 0.35 : 1;
+        ctx.fillStyle = "#38bdf8";
+        ctx.beginPath();
+        ctx.arc(ball.x * cellPx, ball.y * cellPx, ball.r * cellPx * (fellTimer > 0 ? 0.6 : 1), 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+
+        drawTiltOverlay();
+
+        if (startTs !== null && !won) {
+          elapsedSec = Math.floor((performance.now() - startTs) / 1000);
+        }
+        const bestText = bestSec === null ? "-" : bestSec + "s";
+        lblStats.textContent = "Time: " + elapsedSec + "s \u00b7 Best: " + bestText;
+      }
+
+      function loop(ts) {
+        if (lastTs) {
+          const dt = Math.min(0.05, (ts - lastTs) / 1000);
+          stepPhysics(dt);
+          render();
+        }
+        lastTs = ts;
+        requestAnimationFrame(loop);
+      }
+
+      window.addEventListener("resize", resizeCanvas);
+      if (window.visualViewport) window.visualViewport.addEventListener("resize", resizeCanvas);
+
+      generateMaze();
+      resizeCanvas();
+      requestAnimationFrame(loop);
+    })();
+  </script>
+</body>
+</html>
