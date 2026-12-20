@@ -30,6 +30,24 @@
       font-size: 0.85rem;
     }
     .topbar a { color: #9fb3c8; text-decoration: none; }
+    .levels {
+      display: flex;
+      gap: 6px;
+      width: 100%;
+      max-width: 480px;
+    }
+    .levels button {
+      background: #1e2636;
+      color: #9fb3c8;
+      border: 1px solid #2b3648;
+      padding: 8px 10px;
+      font-size: 0.85rem;
+    }
+    .levels button.active {
+      background: #38bdf8;
+      color: #0b1018;
+      border-color: #38bdf8;
+    }
     .stats { font-size: 1.02rem; font-weight: 700; text-align: center; }
     .info {
       font-size: 0.85rem;
@@ -56,8 +74,8 @@
     button {
       border: none;
       border-radius: 6px;
-      padding: 10px 12px;
-      font-size: 0.9rem;
+      padding: 10px 10px;
+      font-size: 0.88rem;
       font-weight: 700;
       cursor: pointer;
       color: #ffffff;
@@ -70,21 +88,28 @@
 <body>
   <div id="topbar" class="topbar">
     <a href="../index.html">&larr; Games</a>
-    <span id="lvlTitle">Numberlink 8&times;8 · Level 1/3</span>
+    <span id="lvlTitle">Numberlink 8&times;8</span>
   </div>
-  <div id="stats" class="stats">Pairs: 0/6 &middot; Fill: 0/64 &middot; Time: 0s</div>
+  <div id="levelBar" class="levels">
+    <button type="button" data-diff="0" class="active">Easy (5)</button>
+    <button type="button" data-diff="1">Medium (6)</button>
+    <button type="button" data-diff="2">Hard (7)</button>
+  </div>
+  <div id="stats" class="stats">Pairs: 0/5 &middot; Fill: 0/64 &middot; Time: 0s</div>
   <div id="info" class="info">Drag between matching numbers to fill all 64 cells.</div>
   <canvas id="board"></canvas>
   <div id="controls" class="controls">
     <button id="btnClear" type="button">Clear</button>
-    <button id="btnUndo" type="button">Undo Pair</button>
-    <button id="btnNext" type="button">Next Level</button>
+    <button id="btnUndo" type="button">Undo</button>
+    <button id="btnHint" type="button">Hint</button>
+    <button id="btnNew" type="button">New Board</button>
   </div>
 
   <script>
     (function () {
       const SIZE = 8;
-      const STORAGE_KEY = "aguadix_numberlink_8x8_solved_v1";
+      const TOTAL_CELLS = SIZE * SIZE;
+      const BEST_PREFIX = "aguadix_numberlink8x8_best_";
 
       const PALETTE = [
         "#38bdf8", // 1
@@ -96,45 +121,15 @@
         "#2dd4bf"  // 7
       ];
 
-      // Endpoint pairs (1-indexed values) on 8x8 boards
-      const LEVELS = [
-        {
-          name: "Level 1",
-          clues: [
-            { val: 1, a: [0, 0], b: [3, 2] },
-            { val: 2, a: [0, 3], b: [4, 1] },
-            { val: 3, a: [0, 7], b: [5, 5] },
-            { val: 4, a: [2, 5], b: [7, 1] },
-            { val: 5, a: [3, 7], b: [7, 6] },
-            { val: 6, a: [6, 3], b: [7, 7] }
-          ]
-        },
-        {
-          name: "Level 2",
-          clues: [
-            { val: 1, a: [0, 1], b: [4, 4] },
-            { val: 2, a: [0, 6], b: [3, 1] },
-            { val: 3, a: [1, 4], b: [6, 0] },
-            { val: 4, a: [2, 7], b: [7, 3] },
-            { val: 5, a: [4, 0], b: [6, 6] },
-            { val: 6, a: [5, 2], b: [7, 7] },
-            { val: 7, a: [1, 7], b: [5, 6] }
-          ]
-        },
-        {
-          name: "Level 3",
-          clues: [
-            { val: 1, a: [0, 0], b: [7, 0] },
-            { val: 2, a: [0, 2], b: [6, 2] },
-            { val: 3, a: [0, 4], b: [6, 4] },
-            { val: 4, a: [0, 6], b: [6, 6] },
-            { val: 5, a: [1, 7], b: [7, 7] },
-            { val: 6, a: [3, 1], b: [5, 5] }
-          ]
-        }
+      const DIFFICULTIES = [
+        { name: "Easy",   pairs: 5, minLen: 6, mixSteps: 220 },
+        { name: "Medium", pairs: 6, minLen: 5, mixSteps: 500 },
+        { name: "Hard",   pairs: 7, minLen: 4, mixSteps: 850 }
       ];
 
       const topbar = document.getElementById("topbar");
+      const levelBar = document.getElementById("levelBar");
+      const levelButtons = Array.from(levelBar.querySelectorAll("button"));
       const lblTitle = document.getElementById("lvlTitle");
       const lblStats = document.getElementById("stats");
       const lblInfo = document.getElementById("info");
@@ -143,42 +138,122 @@
       const controls = document.getElementById("controls");
       const btnClear = document.getElementById("btnClear");
       const btnUndo = document.getElementById("btnUndo");
-      const btnNext = document.getElementById("btnNext");
+      const btnHint = document.getElementById("btnHint");
+      const btnNew = document.getElementById("btnNew");
 
       if (!canvas || !ctx || !lblStats || !lblInfo) return;
 
-      let levelIdx = 0;
-      let clueMap = new Map(); // "r,c" -> val
-      let paths = new Map();   // val -> [[r,c], ...]
-      let history = [];        // val order for Undo Pair
+      let diffIdx = 0;
+      let clues = [];              // [{ val, a: [r,c], b: [r,c] }]
+      let solutionPaths = new Map(); // val -> [[r,c], ...] (guaranteed valid 64-cell partition)
+      let clueMap = new Map();     // "r,c" -> val
+      let paths = new Map();       // val -> [[r,c], ...]
+      let history = [];
       let activeVal = null;
       let activePath = null;
       let startTs = null;
       let elapsedSec = 0;
-      let solvedLevels = loadSolved();
+      let won = false;
+      let usedHint = false;
 
       let boardPx = 360;
       let cellPx = boardPx / SIZE;
 
-      function loadSolved() {
-        try {
-          const raw = JSON.parse(localStorage.getItem(STORAGE_KEY) || "[]");
-          return Array.isArray(raw) ? raw : [];
-        } catch (_) { return []; }
-      }
-
-      function markSolved(idx) {
-        if (!solvedLevels.includes(idx)) {
-          solvedLevels.push(idx);
-          try { localStorage.setItem(STORAGE_KEY, JSON.stringify(solvedLevels)); } catch (_) {}
-        }
-      }
-
       function keyOf(r, c) { return r + "," + c; }
 
-      function loadLevel(idx) {
-        levelIdx = ((idx % LEVELS.length) + LEVELS.length) % LEVELS.length;
-        const lvl = LEVELS[levelIdx];
+      function loadBest(idx) {
+        try {
+          const v = Number(localStorage.getItem(BEST_PREFIX + idx) || 0);
+          return Number.isFinite(v) && v > 0 ? Math.floor(v) : null;
+        } catch (_) { return null; }
+      }
+
+      function saveBest(idx, sec) {
+        try { localStorage.setItem(BEST_PREFIX + idx, String(sec)); } catch (_) {}
+      }
+
+      // Build a randomized Hamiltonian path covering all 64 cells via backbite moves
+      function buildHamiltonianPath(mixSteps) {
+        const path = [];
+        for (let r = 0; r < SIZE; r++) {
+          if (r % 2 === 0) {
+            for (let c = 0; c < SIZE; c++) path.push([r, c]);
+          } else {
+            for (let c = SIZE - 1; c >= 0; c--) path.push([r, c]);
+          }
+        }
+
+        const n = path.length;
+        const dirs = [[-1, 0], [1, 0], [0, -1], [0, 1]];
+
+        for (let step = 0; step < mixSteps; step++) {
+          const useEnd = Math.random() < 0.5;
+          const [er, ec] = useEnd ? path[n - 1] : path[0];
+          const [dr, dc] = dirs[Math.floor(Math.random() * 4)];
+          const nr = er + dr;
+          const nc = ec + dc;
+          if (nr < 0 || nr >= SIZE || nc < 0 || nc >= SIZE) continue;
+
+          const idx = path.findIndex(([r, c]) => r === nr && c === nc);
+          if (idx === -1) continue;
+
+          if (useEnd) {
+            if (idx === n - 2) continue;
+            let l = idx + 1, r = n - 1;
+            while (l < r) {
+              const tmp = path[l]; path[l] = path[r]; path[r] = tmp;
+              l++; r--;
+            }
+          } else {
+            if (idx === 1) continue;
+            let l = 0, r = idx - 1;
+            while (l < r) {
+              const tmp = path[l]; path[l] = path[r]; path[r] = tmp;
+              l++; r--;
+            }
+          }
+        }
+        return path;
+      }
+
+      // Slice a 64-cell Hamiltonian path into `pairCount` disjoint segments >= minLen
+      function partitionPath(fullPath, pairCount, minLen) {
+        const n = fullPath.length;
+        const lengths = Array(pairCount).fill(minLen);
+        let remaining = n - pairCount * minLen;
+
+        while (remaining > 0) {
+          const i = Math.floor(Math.random() * pairCount);
+          lengths[i]++;
+          remaining--;
+        }
+
+        const newClues = [];
+        const newSolution = new Map();
+        let cursor = 0;
+        for (let i = 0; i < pairCount; i++) {
+          const seg = fullPath.slice(cursor, cursor + lengths[i]);
+          cursor += lengths[i];
+          const val = i + 1;
+          newClues.push({
+            val,
+            a: seg[0],
+            b: seg[seg.length - 1]
+          });
+          newSolution.set(val, seg);
+        }
+        return { newClues, newSolution };
+      }
+
+      function generateBoard(idx) {
+        diffIdx = idx;
+        const cfg = DIFFICULTIES[diffIdx];
+
+        const ham = buildHamiltonianPath(cfg.mixSteps);
+        const { newClues, newSolution } = partitionPath(ham, cfg.pairs, cfg.minLen);
+
+        clues = newClues;
+        solutionPaths = newSolution;
         clueMap.clear();
         paths.clear();
         history = [];
@@ -186,18 +261,29 @@
         activePath = null;
         startTs = null;
         elapsedSec = 0;
+        won = false;
+        usedHint = false;
 
-        for (const cl of lvl.clues) {
+        for (const cl of clues) {
           clueMap.set(keyOf(cl.a[0], cl.a[1]), cl.val);
           clueMap.set(keyOf(cl.b[0], cl.b[1]), cl.val);
           paths.set(cl.val, []);
         }
 
-        const badge = solvedLevels.includes(levelIdx) ? " ✓" : "";
-        lblTitle.textContent = "Numberlink 8\u00d78 \u00b7 " + lvl.name + "/" + LEVELS.length + badge;
+        levelButtons.forEach((btn, i) => {
+          btn.classList.toggle("active", i === diffIdx);
+        });
+
+        updateTitle();
         lblInfo.textContent = "Drag between matching numbers to fill all 64 cells.";
         lblInfo.style.color = "#9fb3c8";
         render();
+      }
+
+      function updateTitle() {
+        const cfg = DIFFICULTIES[diffIdx];
+        const best = loadBest(diffIdx);
+        lblTitle.textContent = "Numberlink 8\u00d78 \u00b7 " + cfg.name + (best ? " (Best: " + best + "s)" : "");
       }
 
       function ownerAt(r, c, ignoreVal) {
@@ -216,8 +302,7 @@
       }
 
       function isEndpoint(r, c, val) {
-        const lvl = LEVELS[levelIdx];
-        for (const cl of lvl.clues) {
+        for (const cl of clues) {
           if (cl.val !== val) continue;
           if ((cl.a[0] === r && cl.a[1] === c) || (cl.b[0] === r && cl.b[1] === c)) return true;
         }
@@ -234,29 +319,36 @@
       }
 
       function countStats() {
-        const lvl = LEVELS[levelIdx];
         let connected = 0;
-        for (const cl of lvl.clues) {
+        for (const cl of clues) {
           if (isPairConnected(cl.val)) connected++;
         }
         const filledSet = new Set();
-        for (const cl of lvl.clues) {
+        for (const cl of clues) {
           filledSet.add(keyOf(cl.a[0], cl.a[1]));
           filledSet.add(keyOf(cl.b[0], cl.b[1]));
         }
         for (const pts of paths.values()) {
           for (const [r, c] of pts) filledSet.add(keyOf(r, c));
         }
-        return { total: lvl.clues.length, connected, filled: filledSet.size };
+        return { total: clues.length, connected, filled: filledSet.size };
       }
 
       function checkWin() {
+        if (won) return;
         const st = countStats();
-        if (st.connected === st.total && st.filled === SIZE * SIZE) {
-          markSolved(levelIdx);
-          const badge = solvedLevels.includes(levelIdx) ? " ✓" : "";
-          lblTitle.textContent = "Numberlink 8\u00d78 \u00b7 " + LEVELS[levelIdx].name + "/" + LEVELS.length + badge;
-          lblInfo.textContent = "Board complete in " + elapsedSec + "s! Tap Next Level.";
+        if (st.connected === st.total && st.filled === TOTAL_CELLS) {
+          won = true;
+          const sec = startTs !== null ? Math.floor((performance.now() - startTs) / 1000) : elapsedSec;
+          elapsedSec = sec;
+          if (!usedHint) {
+            const best = loadBest(diffIdx);
+            if (best === null || sec < best) saveBest(diffIdx, sec);
+          }
+          updateTitle();
+          lblInfo.textContent = usedHint
+            ? "Solved in " + sec + "s (with hint). Tap New Board."
+            : "Solved in " + sec + "s! Tap New Board.";
           lblInfo.style.color = "#50c878";
           startTs = null;
         }
@@ -274,6 +366,7 @@
       }
 
       canvas.addEventListener("pointerdown", (e) => {
+        if (won) return;
         if (e.pointerType === "mouse" && e.button !== 0) return;
         const cell = pointerToCell(e);
         if (!cell) return;
@@ -301,7 +394,7 @@
         if (cell.r === lastR && cell.c === lastC) return;
         if (Math.abs(cell.r - lastR) + Math.abs(cell.c - lastC) !== 1) return;
 
-        // Backtrack if dragging onto previous cell in own path
+        // Backtrack on own previous cell
         if (activePath.length >= 2) {
           const [prevR, prevC] = activePath[activePath.length - 2];
           if (cell.r === prevR && cell.c === prevC) {
@@ -311,10 +404,8 @@
           }
         }
 
-        // Prevent revisiting own path
         if (activePath.some(([r, c]) => r === cell.r && c === cell.c)) return;
 
-        // Block other clues or other paths
         const k = keyOf(cell.r, cell.c);
         if (clueMap.has(k) && clueMap.get(k) !== activeVal) return;
         if (ownerAt(cell.r, cell.c, activeVal) !== null) return;
@@ -341,6 +432,12 @@
       canvas.addEventListener("pointerup", endDrag);
       canvas.addEventListener("pointercancel", endDrag);
 
+      levelButtons.forEach((btn) => {
+        btn.addEventListener("click", () => {
+          generateBoard(Number(btn.dataset.diff));
+        });
+      });
+
       btnClear.addEventListener("click", () => {
         for (const val of paths.keys()) paths.set(val, []);
         history = [];
@@ -348,6 +445,7 @@
         activePath = null;
         startTs = null;
         elapsedSec = 0;
+        won = false;
         lblInfo.textContent = "Cleared. Drag between matching numbers.";
         lblInfo.style.color = "#9fb3c8";
         render();
@@ -357,18 +455,61 @@
         const lastVal = history.pop();
         if (lastVal !== undefined) {
           paths.set(lastVal, []);
+          won = false;
           render();
         }
       });
 
-      btnNext.addEventListener("click", () => loadLevel(levelIdx + 1));
+      btnHint.addEventListener("click", () => {
+        if (won) return;
+        if (startTs === null) startTs = performance.now();
+        // Find first pair that doesn't match the hidden solution
+        let targetVal = null;
+        for (const cl of clues) {
+          const sol = solutionPaths.get(cl.val) || [];
+          const cur = paths.get(cl.val) || [];
+          const same = cur.length === sol.length && cur.every(([r, c], i) => r === sol[i][0] && c === sol[i][1]);
+          if (!same) {
+            targetVal = cl.val;
+            break;
+          }
+        }
+        if (targetVal === null) return;
+
+        const solPath = solutionPaths.get(targetVal).map(([r, c]) => [r, c]);
+        // Clear any other user path overlapping this solution segment
+        const solSet = new Set(solPath.map(([r, c]) => keyOf(r, c)));
+        for (const [val, pts] of paths.entries()) {
+          if (val === targetVal) continue;
+          if (pts.some(([r, c]) => solSet.has(keyOf(r, c)))) {
+            paths.set(val, []);
+          }
+        }
+
+        paths.set(targetVal, solPath);
+        history = history.filter((v) => v !== targetVal);
+        history.push(targetVal);
+        usedHint = true;
+        lblInfo.textContent = "Hint: revealed path for " + targetVal + ".";
+        lblInfo.style.color = "#facc15";
+        render();
+        checkWin();
+      });
+
+      btnNew.addEventListener("click", () => generateBoard(diffIdx));
 
       function resizeCanvas() {
         const dpr = Math.min(Math.max(window.devicePixelRatio || 1, 1), 3);
         const vv = window.visualViewport;
         const w = vv && vv.width ? vv.width : (document.documentElement.clientWidth || window.innerWidth || 360);
         const h = vv && vv.height ? vv.height : (document.documentElement.clientHeight || window.innerHeight || 640);
-        const chrome = (topbar ? topbar.offsetHeight : 22) + lblStats.offsetHeight + lblInfo.offsetHeight + (controls ? controls.offsetHeight : 44) + 56;
+        const chrome =
+          (topbar ? topbar.offsetHeight : 22) +
+          (levelBar ? levelBar.offsetHeight : 36) +
+          lblStats.offsetHeight +
+          lblInfo.offsetHeight +
+          (controls ? controls.offsetHeight : 44) +
+          64;
         boardPx = Math.max(240, Math.floor(Math.min(w - 24, h - chrome, 448)));
         cellPx = boardPx / SIZE;
         canvas.style.width = boardPx + "px";
@@ -382,7 +523,16 @@
       function render() {
         ctx.clearRect(0, 0, boardPx, boardPx);
 
-        // Grid cells
+        // Subtle cell fill under drawn paths
+        for (const [val, pts] of paths.entries()) {
+          if (pts.length === 0) continue;
+          ctx.fillStyle = PALETTE[(val - 1) % PALETTE.length] + "24";
+          for (const [r, c] of pts) {
+            ctx.fillRect(c * cellPx, r * cellPx, cellPx, cellPx);
+          }
+        }
+
+        // Grid lines
         ctx.strokeStyle = "#2b3648";
         ctx.lineWidth = 1;
         for (let r = 0; r < SIZE; r++) {
@@ -407,8 +557,7 @@
         }
 
         // Clues
-        const lvl = LEVELS[levelIdx];
-        for (const cl of lvl.clues) {
+        for (const cl of clues) {
           const color = PALETTE[(cl.val - 1) % PALETTE.length];
           for (const [r, c] of [cl.a, cl.b]) {
             const cx = (c + 0.5) * cellPx;
@@ -427,11 +576,11 @@
         }
 
         const st = countStats();
-        lblStats.textContent = "Pairs: " + st.connected + "/" + st.total + " \u00b7 Fill: " + st.filled + "/64 \u00b7 Time: " + elapsedSec + "s";
+        lblStats.textContent = "Pairs: " + st.connected + "/" + st.total + " \u00b7 Fill: " + st.filled + "/" + TOTAL_CELLS + " \u00b7 Time: " + elapsedSec + "s";
       }
 
       function tick(ts) {
-        if (startTs !== null) {
+        if (startTs !== null && !won) {
           const sec = Math.floor((ts - startTs) / 1000);
           if (sec !== elapsedSec) {
             elapsedSec = sec;
@@ -444,7 +593,7 @@
       window.addEventListener("resize", resizeCanvas);
       if (window.visualViewport) window.visualViewport.addEventListener("resize", resizeCanvas);
 
-      loadLevel(0);
+      generateBoard(0);
       resizeCanvas();
       requestAnimationFrame(tick);
     })();
