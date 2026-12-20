@@ -1,0 +1,453 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>Numberlink 8×8</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 100%;
+      min-height: 100svh;
+      background: #141923;
+      color: #e6edf3;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      overflow-x: hidden;
+    }
+    body {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      padding: max(12px, env(safe-area-inset-top)) 12px max(16px, env(safe-area-inset-bottom));
+      gap: 8px;
+    }
+    .topbar {
+      width: 100%;
+      max-width: 480px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 0.85rem;
+    }
+    .topbar a { color: #9fb3c8; text-decoration: none; }
+    .stats { font-size: 1.02rem; font-weight: 700; text-align: center; }
+    .info {
+      font-size: 0.85rem;
+      color: #9fb3c8;
+      text-align: center;
+      max-width: 480px;
+      min-height: 1.25em;
+    }
+    canvas {
+      background: #1e2636;
+      border-radius: 8px;
+      display: block;
+      cursor: pointer;
+      touch-action: none;
+      -webkit-tap-highlight-color: transparent;
+    }
+    .controls {
+      display: flex;
+      gap: 8px;
+      width: 100%;
+      max-width: 480px;
+      justify-content: center;
+    }
+    button {
+      border: none;
+      border-radius: 6px;
+      padding: 10px 12px;
+      font-size: 0.9rem;
+      font-weight: 700;
+      cursor: pointer;
+      color: #ffffff;
+      background: #2b3648;
+      flex: 1 1 0;
+    }
+    button:active { opacity: 0.85; }
+  </style>
+</head>
+<body>
+  <div id="topbar" class="topbar">
+    <a href="../index.html">&larr; Games</a>
+    <span id="lvlTitle">Numberlink 8&times;8 · Level 1/3</span>
+  </div>
+  <div id="stats" class="stats">Pairs: 0/6 &middot; Fill: 0/64 &middot; Time: 0s</div>
+  <div id="info" class="info">Drag between matching numbers to fill all 64 cells.</div>
+  <canvas id="board"></canvas>
+  <div id="controls" class="controls">
+    <button id="btnClear" type="button">Clear</button>
+    <button id="btnUndo" type="button">Undo Pair</button>
+    <button id="btnNext" type="button">Next Level</button>
+  </div>
+
+  <script>
+    (function () {
+      const SIZE = 8;
+      const STORAGE_KEY = "aguadix_numberlink_8x8_solved_v1";
+
+      const PALETTE = [
+        "#38bdf8", // 1
+        "#f97316", // 2
+        "#50c878", // 3
+        "#facc15", // 4
+        "#c084fc", // 5
+        "#f472b6", // 6
+        "#2dd4bf"  // 7
+      ];
+
+      // Endpoint pairs (1-indexed values) on 8x8 boards
+      const LEVELS = [
+        {
+          name: "Level 1",
+          clues: [
+            { val: 1, a: [0, 0], b: [3, 2] },
+            { val: 2, a: [0, 3], b: [4, 1] },
+            { val: 3, a: [0, 7], b: [5, 5] },
+            { val: 4, a: [2, 5], b: [7, 1] },
+            { val: 5, a: [3, 7], b: [7, 6] },
+            { val: 6, a: [6, 3], b: [7, 7] }
+          ]
+        },
+        {
+          name: "Level 2",
+          clues: [
+            { val: 1, a: [0, 1], b: [4, 4] },
+            { val: 2, a: [0, 6], b: [3, 1] },
+            { val: 3, a: [1, 4], b: [6, 0] },
+            { val: 4, a: [2, 7], b: [7, 3] },
+            { val: 5, a: [4, 0], b: [6, 6] },
+            { val: 6, a: [5, 2], b: [7, 7] },
+            { val: 7, a: [1, 7], b: [5, 6] }
+          ]
+        },
+        {
+          name: "Level 3",
+          clues: [
+            { val: 1, a: [0, 0], b: [7, 0] },
+            { val: 2, a: [0, 2], b: [6, 2] },
+            { val: 3, a: [0, 4], b: [6, 4] },
+            { val: 4, a: [0, 6], b: [6, 6] },
+            { val: 5, a: [1, 7], b: [7, 7] },
+            { val: 6, a: [3, 1], b: [5, 5] }
+          ]
+        }
+      ];
+
+      const topbar = document.getElementById("topbar");
+      const lblTitle = document.getElementById("lvlTitle");
+      const lblStats = document.getElementById("stats");
+      const lblInfo = document.getElementById("info");
+      const canvas = document.getElementById("board");
+      const ctx = canvas ? canvas.getContext("2d") : null;
+      const controls = document.getElementById("controls");
+      const btnClear = document.getElementById("btnClear");
+      const btnUndo = document.getElementById("btnUndo");
+      const btnNext = document.getElementById("btnNext");
+
+      if (!canvas || !ctx || !lblStats || !lblInfo) return;
+
+      let levelIdx = 0;
+      let clueMap = new Map(); // "r,c" -> val
+      let paths = new Map();   // val -> [[r,c], ...]
+      let history = [];        // val order for Undo Pair
+      let activeVal = null;
+      let activePath = null;
+      let startTs = null;
+      let elapsedSec = 0;
+      let solvedLevels = loadSolved();
+
+      let boardPx = 360;
+      let cellPx = boardPx / SIZE;
+
+      function loadSolved() {
+        try {
+          const raw = JSON.parse(localStorage.getItem(STORAGE_KEY) || "[]");
+          return Array.isArray(raw) ? raw : [];
+        } catch (_) { return []; }
+      }
+
+      function markSolved(idx) {
+        if (!solvedLevels.includes(idx)) {
+          solvedLevels.push(idx);
+          try { localStorage.setItem(STORAGE_KEY, JSON.stringify(solvedLevels)); } catch (_) {}
+        }
+      }
+
+      function keyOf(r, c) { return r + "," + c; }
+
+      function loadLevel(idx) {
+        levelIdx = ((idx % LEVELS.length) + LEVELS.length) % LEVELS.length;
+        const lvl = LEVELS[levelIdx];
+        clueMap.clear();
+        paths.clear();
+        history = [];
+        activeVal = null;
+        activePath = null;
+        startTs = null;
+        elapsedSec = 0;
+
+        for (const cl of lvl.clues) {
+          clueMap.set(keyOf(cl.a[0], cl.a[1]), cl.val);
+          clueMap.set(keyOf(cl.b[0], cl.b[1]), cl.val);
+          paths.set(cl.val, []);
+        }
+
+        const badge = solvedLevels.includes(levelIdx) ? " ✓" : "";
+        lblTitle.textContent = "Numberlink 8\u00d78 \u00b7 " + lvl.name + "/" + LEVELS.length + badge;
+        lblInfo.textContent = "Drag between matching numbers to fill all 64 cells.";
+        lblInfo.style.color = "#9fb3c8";
+        render();
+      }
+
+      function ownerAt(r, c, ignoreVal) {
+        const k = keyOf(r, c);
+        if (clueMap.has(k)) {
+          const v = clueMap.get(k);
+          return v === ignoreVal ? null : v;
+        }
+        for (const [val, pts] of paths.entries()) {
+          if (val === ignoreVal) continue;
+          for (const [pr, pc] of pts) {
+            if (pr === r && pc === c) return val;
+          }
+        }
+        return null;
+      }
+
+      function isEndpoint(r, c, val) {
+        const lvl = LEVELS[levelIdx];
+        for (const cl of lvl.clues) {
+          if (cl.val !== val) continue;
+          if ((cl.a[0] === r && cl.a[1] === c) || (cl.b[0] === r && cl.b[1] === c)) return true;
+        }
+        return false;
+      }
+
+      function isPairConnected(val) {
+        const pts = paths.get(val) || [];
+        if (pts.length < 2) return false;
+        const first = pts[0];
+        const last = pts[pts.length - 1];
+        return isEndpoint(first[0], first[1], val) && isEndpoint(last[0], last[1], val) &&
+               !(first[0] === last[0] && first[1] === last[1]);
+      }
+
+      function countStats() {
+        const lvl = LEVELS[levelIdx];
+        let connected = 0;
+        for (const cl of lvl.clues) {
+          if (isPairConnected(cl.val)) connected++;
+        }
+        const filledSet = new Set();
+        for (const cl of lvl.clues) {
+          filledSet.add(keyOf(cl.a[0], cl.a[1]));
+          filledSet.add(keyOf(cl.b[0], cl.b[1]));
+        }
+        for (const pts of paths.values()) {
+          for (const [r, c] of pts) filledSet.add(keyOf(r, c));
+        }
+        return { total: lvl.clues.length, connected, filled: filledSet.size };
+      }
+
+      function checkWin() {
+        const st = countStats();
+        if (st.connected === st.total && st.filled === SIZE * SIZE) {
+          markSolved(levelIdx);
+          const badge = solvedLevels.includes(levelIdx) ? " ✓" : "";
+          lblTitle.textContent = "Numberlink 8\u00d78 \u00b7 " + LEVELS[levelIdx].name + "/" + LEVELS.length + badge;
+          lblInfo.textContent = "Board complete in " + elapsedSec + "s! Tap Next Level.";
+          lblInfo.style.color = "#50c878";
+          startTs = null;
+        }
+      }
+
+      function pointerToCell(e) {
+        const rect = canvas.getBoundingClientRect();
+        if (!rect.width || !rect.height) return null;
+        const x = ((e.clientX - rect.left) * boardPx) / rect.width;
+        const y = ((e.clientY - rect.top) * boardPx) / rect.height;
+        const c = Math.floor(x / cellPx);
+        const r = Math.floor(y / cellPx);
+        if (r < 0 || r >= SIZE || c < 0 || c >= SIZE) return null;
+        return { r, c };
+      }
+
+      canvas.addEventListener("pointerdown", (e) => {
+        if (e.pointerType === "mouse" && e.button !== 0) return;
+        const cell = pointerToCell(e);
+        if (!cell) return;
+        const k = keyOf(cell.r, cell.c);
+        const clueVal = clueMap.get(k);
+        if (!clueVal) return;
+
+        try { canvas.setPointerCapture(e.pointerId); } catch (_) {}
+        if (startTs === null) startTs = performance.now();
+
+        activeVal = clueVal;
+        activePath = [[cell.r, cell.c]];
+        paths.set(activeVal, activePath);
+        history = history.filter((v) => v !== activeVal);
+        history.push(activeVal);
+        render();
+      });
+
+      canvas.addEventListener("pointermove", (e) => {
+        if (activeVal === null || !activePath) return;
+        const cell = pointerToCell(e);
+        if (!cell) return;
+
+        const [lastR, lastC] = activePath[activePath.length - 1];
+        if (cell.r === lastR && cell.c === lastC) return;
+        if (Math.abs(cell.r - lastR) + Math.abs(cell.c - lastC) !== 1) return;
+
+        // Backtrack if dragging onto previous cell in own path
+        if (activePath.length >= 2) {
+          const [prevR, prevC] = activePath[activePath.length - 2];
+          if (cell.r === prevR && cell.c === prevC) {
+            activePath.pop();
+            render();
+            return;
+          }
+        }
+
+        // Prevent revisiting own path
+        if (activePath.some(([r, c]) => r === cell.r && c === cell.c)) return;
+
+        // Block other clues or other paths
+        const k = keyOf(cell.r, cell.c);
+        if (clueMap.has(k) && clueMap.get(k) !== activeVal) return;
+        if (ownerAt(cell.r, cell.c, activeVal) !== null) return;
+
+        activePath.push([cell.r, cell.c]);
+        render();
+
+        if (isEndpoint(cell.r, cell.c, activeVal)) {
+          activeVal = null;
+          activePath = null;
+          checkWin();
+        }
+      });
+
+      function endDrag() {
+        if (activeVal !== null && activePath && !isPairConnected(activeVal)) {
+          paths.set(activeVal, []);
+        }
+        activeVal = null;
+        activePath = null;
+        checkWin();
+        render();
+      }
+      canvas.addEventListener("pointerup", endDrag);
+      canvas.addEventListener("pointercancel", endDrag);
+
+      btnClear.addEventListener("click", () => {
+        for (const val of paths.keys()) paths.set(val, []);
+        history = [];
+        activeVal = null;
+        activePath = null;
+        startTs = null;
+        elapsedSec = 0;
+        lblInfo.textContent = "Cleared. Drag between matching numbers.";
+        lblInfo.style.color = "#9fb3c8";
+        render();
+      });
+
+      btnUndo.addEventListener("click", () => {
+        const lastVal = history.pop();
+        if (lastVal !== undefined) {
+          paths.set(lastVal, []);
+          render();
+        }
+      });
+
+      btnNext.addEventListener("click", () => loadLevel(levelIdx + 1));
+
+      function resizeCanvas() {
+        const dpr = Math.min(Math.max(window.devicePixelRatio || 1, 1), 3);
+        const vv = window.visualViewport;
+        const w = vv && vv.width ? vv.width : (document.documentElement.clientWidth || window.innerWidth || 360);
+        const h = vv && vv.height ? vv.height : (document.documentElement.clientHeight || window.innerHeight || 640);
+        const chrome = (topbar ? topbar.offsetHeight : 22) + lblStats.offsetHeight + lblInfo.offsetHeight + (controls ? controls.offsetHeight : 44) + 56;
+        boardPx = Math.max(240, Math.floor(Math.min(w - 24, h - chrome, 448)));
+        cellPx = boardPx / SIZE;
+        canvas.style.width = boardPx + "px";
+        canvas.style.height = boardPx + "px";
+        canvas.width = Math.round(boardPx * dpr);
+        canvas.height = Math.round(boardPx * dpr);
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        render();
+      }
+
+      function render() {
+        ctx.clearRect(0, 0, boardPx, boardPx);
+
+        // Grid cells
+        ctx.strokeStyle = "#2b3648";
+        ctx.lineWidth = 1;
+        for (let r = 0; r < SIZE; r++) {
+          for (let c = 0; c < SIZE; c++) {
+            ctx.strokeRect(c * cellPx + 0.5, r * cellPx + 0.5, cellPx - 1, cellPx - 1);
+          }
+        }
+
+        // Paths
+        ctx.lineCap = "round";
+        ctx.lineJoin = "round";
+        for (const [val, pts] of paths.entries()) {
+          if (pts.length < 2) continue;
+          ctx.strokeStyle = PALETTE[(val - 1) % PALETTE.length];
+          ctx.lineWidth = Math.max(8, cellPx * 0.34);
+          ctx.beginPath();
+          ctx.moveTo((pts[0][1] + 0.5) * cellPx, (pts[0][0] + 0.5) * cellPx);
+          for (let i = 1; i < pts.length; i++) {
+            ctx.lineTo((pts[i][1] + 0.5) * cellPx, (pts[i][0] + 0.5) * cellPx);
+          }
+          ctx.stroke();
+        }
+
+        // Clues
+        const lvl = LEVELS[levelIdx];
+        for (const cl of lvl.clues) {
+          const color = PALETTE[(cl.val - 1) % PALETTE.length];
+          for (const [r, c] of [cl.a, cl.b]) {
+            const cx = (c + 0.5) * cellPx;
+            const cy = (r + 0.5) * cellPx;
+            ctx.fillStyle = color;
+            ctx.beginPath();
+            ctx.arc(cx, cy, cellPx * 0.31, 0, Math.PI * 2);
+            ctx.fill();
+
+            ctx.fillStyle = "#0b1018";
+            ctx.font = "700 " + Math.max(12, Math.floor(cellPx * 0.36)) + "px sans-serif";
+            ctx.textAlign = "center";
+            ctx.textBaseline = "middle";
+            ctx.fillText(String(cl.val), cx, cy + 0.5);
+          }
+        }
+
+        const st = countStats();
+        lblStats.textContent = "Pairs: " + st.connected + "/" + st.total + " \u00b7 Fill: " + st.filled + "/64 \u00b7 Time: " + elapsedSec + "s";
+      }
+
+      function tick(ts) {
+        if (startTs !== null) {
+          const sec = Math.floor((ts - startTs) / 1000);
+          if (sec !== elapsedSec) {
+            elapsedSec = sec;
+            render();
+          }
+        }
+        requestAnimationFrame(tick);
+      }
+
+      window.addEventListener("resize", resizeCanvas);
+      if (window.visualViewport) window.visualViewport.addEventListener("resize", resizeCanvas);
+
+      loadLevel(0);
+      resizeCanvas();
+      requestAnimationFrame(tick);
+    })();
+  </script>
+</body>
+</html>
