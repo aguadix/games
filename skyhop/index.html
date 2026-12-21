@@ -89,7 +89,7 @@
     <a href="../index.html">&larr; Games</a>
     <span>Sky Hop</span>
   </div>
-  <div id="stats" class="stats">Score: 0 &middot; Time: 64.0s &middot; Best: 0</div>
+  <div id="stats" class="stats">Score: 0 &middot; Time: 60s &middot; Best: 0</div>
   <div id="info" class="info">Tap left or right half to hop onto green platforms. Avoid white clouds.</div>
   <canvas id="board" width="360" height="420"></canvas>
   <div id="controls" class="controls">
@@ -102,8 +102,9 @@
     (function () {
       const COLS = 5;
       const ROW_GAP = 64;
-      const INITIAL_TIME = 64;
+      const INITIAL_TIME = 60;
       const BEST_KEY = "aguadix_skyhop_best_v1";
+      const DEFAULT_INFO = "Tap left or right half to hop onto green platforms. Avoid white clouds.";
 
       const topbar = document.getElementById("topbar");
       const lblStats = document.getElementById("stats");
@@ -159,6 +160,29 @@
       let holdDir = null;
       let holdStartTs = 0;
       let lastTs = 0;
+      let infoTimerId = null;
+
+      function clearInfoTimer() {
+        if (infoTimerId !== null) {
+          clearTimeout(infoTimerId);
+          infoTimerId = null;
+        }
+      }
+
+      function setInfo(text, color, durationMs) {
+        clearInfoTimer();
+        lblInfo.textContent = text;
+        lblInfo.style.color = color || "#9fb3c8";
+        if (durationMs && durationMs > 0) {
+          infoTimerId = setTimeout(() => {
+            infoTimerId = null;
+            if (!gameOver && !player.falling) {
+              lblInfo.textContent = DEFAULT_INFO;
+              lblInfo.style.color = "#9fb3c8";
+            }
+          }, durationMs);
+        }
+      }
 
       function loadBest() {
         try {
@@ -256,8 +280,7 @@
         started = false;
         gameOver = false;
         holdDir = null;
-        lblInfo.textContent = "Tap left or right half to hop onto green platforms. Avoid white clouds.";
-        lblInfo.style.color = "#9fb3c8";
+        setInfo(DEFAULT_INFO, "#9fb3c8");
         render();
       }
 
@@ -285,8 +308,7 @@
         player.fallVy = 1.5;
         player.fallReason = reason;
         holdDir = null;
-        lblInfo.textContent = reason;
-        lblInfo.style.color = "#f87171";
+        setInfo(reason, "#f87171");
       }
 
       function finishGame(reason, color) {
@@ -297,8 +319,7 @@
           bestScore = score;
           saveBest(bestScore);
         }
-        lblInfo.textContent = reason + " Final: " + score + " (" + maxRowReached + "m). Tap Restart.";
-        lblInfo.style.color = color || "#f87171";
+        setInfo(reason + " Final: " + score + " (" + maxRowReached + "m). Tap Restart.", color || "#f87171");
         render();
       }
 
@@ -359,12 +380,11 @@
             if (landed.item === "coin") {
               score += 25;
               landed.item = null;
+              setInfo("+25 coin bonus!", "#facc15", 5000);
             } else if (landed.item === "clock") {
-              timeLeft = Math.min(99, timeLeft + 3.5);
-              score += 15;
+              timeLeft = Math.min(99, timeLeft + 5);
               landed.item = null;
-              lblInfo.textContent = "+3.5s clock bonus!";
-              lblInfo.style.color = "#50c878";
+              setInfo("+5s clock bonus!", "#50c878", 5000);
             }
           }
         }
@@ -478,7 +498,8 @@
         ctx.fill();
         ctx.restore();
 
-        lblStats.textContent = "Score: " + score + " \u00b7 Time: " + timeLeft.toFixed(1) + "s \u00b7 Best: " + bestScore;
+        const shownTime = Math.ceil(timeLeft);
+        lblStats.textContent = "Score: " + score + " \u00b7 Time: " + shownTime + "s \u00b7 Best: " + bestScore;
       }
 
       function beginHold(dir) {
