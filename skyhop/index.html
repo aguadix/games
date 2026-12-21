@@ -103,6 +103,7 @@
       const COLS = 5;
       const ROW_GAP = 64;
       const INITIAL_TIME = 60;
+      const MILESTONE_STEP = 50;
       const BEST_KEY = "aguadix_skyhop_best_v1";
       const DEFAULT_INFO = "Tap left or right half to hop onto green platforms. Avoid white clouds.";
 
@@ -152,6 +153,7 @@
       };
       let cameraRow = 0;
       let maxRowReached = 0;
+      let lastMilestoneRow = 0;
       let score = 0;
       let timeLeft = INITIAL_TIME;
       let started = false;
@@ -275,6 +277,7 @@
           falling: false, fallVy: 0, fallReason: ""
         };
         maxRowReached = 0;
+        lastMilestoneRow = 0;
         score = 0;
         timeLeft = INITIAL_TIME;
         started = false;
@@ -362,10 +365,16 @@
             player.x = player.col;
             player.y = player.row;
 
+            let hitMilestone = false;
             if (player.row > maxRowReached) {
               const gained = (player.row - maxRowReached) * 10;
               maxRowReached = player.row;
               score += gained;
+              const milestone = Math.floor(maxRowReached / MILESTONE_STEP) * MILESTONE_STEP;
+              if (milestone > lastMilestoneRow && milestone > 0) {
+                lastMilestoneRow = milestone;
+                hitMilestone = true;
+              }
             }
 
             const landed = platformAt(player.row, player.col);
@@ -385,6 +394,8 @@
               timeLeft = Math.min(99, timeLeft + 5);
               landed.item = null;
               setInfo("+5s clock bonus!", "#50c878", 5000);
+            } else if (hitMilestone) {
+              setInfo("Milestone: " + lastMilestoneRow + " rows reached!", "#38bdf8", 5000);
             }
           }
         }
