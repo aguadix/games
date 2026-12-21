@@ -67,6 +67,10 @@
       -webkit-tap-highlight-color: transparent;
     }
     button:active { opacity: 0.85; }
+    button:disabled {
+      opacity: 0.45;
+      cursor: not-allowed;
+    }
     #btnLeft, #btnRight {
       flex: 1 1 calc(50% - 6px);
       min-height: 82px;
@@ -163,6 +167,12 @@
       let holdStartTs = 0;
       let lastTs = 0;
       let infoTimerId = null;
+
+      function updateRestartButton() {
+        if (btnRestart) {
+          btnRestart.disabled = started && !gameOver;
+        }
+      }
 
       function clearInfoTimer() {
         if (infoTimerId !== null) {
@@ -283,6 +293,7 @@
         started = false;
         gameOver = false;
         holdDir = null;
+        updateRestartButton();
         setInfo(DEFAULT_INFO, "#9fb3c8");
         render();
       }
@@ -294,6 +305,7 @@
         if (nextCol < 0 || nextCol >= COLS) return;
 
         started = true;
+        updateRestartButton();
         const nextRow = player.row + 1;
         ensurePlatformsUpTo(nextRow + 22);
 
@@ -318,6 +330,7 @@
         gameOver = true;
         player.falling = false;
         holdDir = null;
+        updateRestartButton();
         if (score > bestScore) {
           bestScore = score;
           saveBest(bestScore);
@@ -542,7 +555,10 @@
         if (["ArrowLeft", "a", "A", "ArrowRight", "d", "D"].includes(e.key)) endHold();
       });
 
-      btnRestart.addEventListener("click", resetGame);
+      btnRestart.addEventListener("click", () => {
+        if (btnRestart.disabled) return;
+        resetGame();
+      });
       window.addEventListener("resize", resizeCanvas);
 
       function loop(ts) {
