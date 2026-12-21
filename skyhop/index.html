@@ -1,0 +1,449 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>Sky Hop</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 100%;
+      min-height: 100svh;
+      background: #141923;
+      color: #e6edf3;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      overflow-x: hidden;
+    }
+    body {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      padding: max(12px, env(safe-area-inset-top)) 12px max(16px, env(safe-area-inset-bottom));
+      gap: 8px;
+    }
+    .topbar {
+      width: 100%;
+      max-width: 480px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 0.85rem;
+    }
+    .topbar a { color: #9fb3c8; text-decoration: none; }
+    .stats { font-size: 1rem; font-weight: 700; text-align: center; }
+    .info {
+      font-size: 0.85rem;
+      color: #9fb3c8;
+      text-align: center;
+      max-width: 480px;
+      min-height: 1.25em;
+    }
+    canvas {
+      background: #1b2838;
+      border-radius: 8px;
+      display: block;
+      cursor: pointer;
+      touch-action: none;
+      -webkit-tap-highlight-color: transparent;
+    }
+    .controls {
+      display: flex;
+      gap: 8px;
+      width: 100%;
+      max-width: 480px;
+      justify-content: center;
+    }
+    button {
+      border: none;
+      border-radius: 6px;
+      padding: 10px 12px;
+      font-size: 0.9rem;
+      font-weight: 700;
+      cursor: pointer;
+      color: #ffffff;
+      background: #2b3648;
+      flex: 1 1 0;
+    }
+    button:active { opacity: 0.85; }
+  </style>
+</head>
+<body>
+  <div id="topbar" class="topbar">
+    <a href="../index.html">&larr; Games</a>
+    <span>Sky Hop</span>
+  </div>
+  <div id="stats" class="stats">Score: 0 &middot; Time: 64.0s &middot; Best: 0</div>
+  <div id="info" class="info">Tap left or right half to hop up. Avoid clouds, grab clocks.</div>
+  <canvas id="board"></canvas>
+  <div id="controls" class="controls">
+    <button id="btnLeft" type="button">&larr; Hop Left</button>
+    <button id="btnRight" type="button">Hop Right &rarr;</button>
+    <button id="btnRestart" type="button">Restart</button>
+  </div>
+
+  <script>
+    (function () {
+      const COLS = 5;
+      const ROW_GAP = 64;
+      const INITIAL_TIME = 64;
+      const BEST_KEY = "aguadix_skyhop_best_v1";
+
+      const topbar = document.getElementById("topbar");
+      const lblStats = document.getElementById("stats");
+      const lblInfo = document.getElementById("info");
+      const canvas = document.getElementById("board");
+      const ctx = canvas ? canvas.getContext("2d") : null;
+      const controls = document.getElementById("controls");
+      const btnLeft = document.getElementById("btnLeft");
+      const btnRight = document.getElementById("btnRight");
+      const btnRestart = document.getElementById("btnRestart");
+
+      if (!canvas || !ctx || !lblStats || !lblInfo) return;
+
+      let boardW = 360;
+      let boardH = 540;
+      let colW = boardW / COLS;
+
+      let platforms = []; // { row, col, type: "grass"|"mud"|"mushroom"|"cloud", mudCleared, item: null|"coin"|"clock" }
+      let player = { col: 2, row: 0, x: 2, y: 0, startX: 2, startY: 0, targetCol: 2, targetRow: 0, hopT: 1, hopping: false, hopRows: 1 };
+      let cameraRow = 0;
+      let maxRowReached = 0;
+      let score = 0;
+      let timeLeft = INITIAL_TIME;
+      let started = false;
+      let gameOver = false;
+      let bestScore = loadBest();
+      let holdDir = null;
+      let holdStartTs = 0;
+      let lastTs = 0;
+
+      function loadBest() {
+        try {
+          const v = Number(localStorage.getItem(BEST_KEY) || 0);
+          return Number.isFinite(v) && v > 0 ? Math.floor(v) : 0;
+        } catch (_) { return 0; }
+      }
+
+      function saveBest(val) {
+        try { localStorage.setItem(BEST_KEY, String(val)); } catch (_) {}
+      }
+
+      function pickPlatformType(row) {
+        if (row <= 1) return "grass";
+        const r = Math.random();
+        if (row > 10 && r < 0.16) return "cloud";
+        if (r < 0.30) return "mud";
+        if (r < 0.40) return "mushroom";
+        return "grass";
+      }
+
+      function ensurePlatformsUpTo(topRow) {
+        const highest = platforms.reduce((m, p) => Math.max(m, p.row), -1);
+        for (let row = highest + 1; row <= topRow; row++) {
+          const count = row === 0 ? COLS : (Math.random() < 0.55 ? 2 : 3);
+          const cols = [];
+          if (row === 0) {
+            for (let c = 0; c < COLS; c++) cols.push(c);
+          } else {
+            // Guarantee at least one non-cloud platform near previous row
+            const prev = platforms.filter((p) => p.row === row - 1 && p.type !== "cloud");
+            const anchor = prev.length ? prev[Math.floor(Math.random() * prev.length)].col : Math.floor(Math.random() * COLS);
+            const near = Math.max(0, Math.min(COLS - 1, anchor + (Math.random() < 0.5 ? -1 : 1)));
+            cols.push(near);
+            while (cols.length < count) {
+              const c = Math.floor(Math.random() * COLS);
+              if (!cols.includes(c)) cols.push(c);
+            }
+          }
+
+          for (const col of cols) {
+            const type = pickPlatformType(row);
+            let item = null;
+            if (row > 0 && type !== "cloud") {
+              const roll = Math.random();
+              if (roll < 0.11) item = "clock";
+              else if (roll < 0.36) item = "coin";
+            }
+            platforms.push({ row, col, type, mudCleared: false, item });
+          }
+        }
+      }
+
+      function resetGame() {
+        platforms = [];
+        ensurePlatformsUpTo(26);
+        player = {
+          col: 2, row: 0,
+          x: 2, y: 0,
+          startX: 2, startY: 0,
+          targetCol: 2, targetRow: 0,
+          hopT: 1, hopping: false, hopRows: 1
+        };
+        cameraRow = 0;
+        maxRowReached = 0;
+        score = 0;
+        timeLeft = INITIAL_TIME;
+        started = false;
+        gameOver = false;
+        holdDir = null;
+        lblInfo.textContent = "Tap left or right half to hop up. Avoid clouds, grab clocks.";
+        lblInfo.style.color = "#9fb3c8";
+        render();
+      }
+
+      function platformAt(row, col) {
+        return platforms.find((p) => p.row === row && p.col === col) || null;
+      }
+
+      function triggerHop(dir) {
+        if (gameOver || player.hopping) return;
+        started = true;
+
+        const currentPlat = platformAt(player.row, player.col);
+        if (currentPlat && currentPlat.type === "mud" && !currentPlat.mudCleared) {
+          currentPlat.mudCleared = true;
+          lblInfo.textContent = "Mud freed! Tap again to hop up.";
+          lblInfo.style.color = "#facc15";
+          return;
+        }
+
+        const stepRows = (currentPlat && currentPlat.type === "mushroom") ? 2 : 1;
+        const nextCol = Math.max(0, Math.min(COLS - 1, player.col + dir));
+        const nextRow = player.row + stepRows;
+
+        player.hopping = true;
+        player.hopT = 0;
+        player.hopRows = stepRows;
+        player.startX = player.x;
+        player.startY = player.y;
+        player.targetCol = nextCol;
+        player.targetRow = nextRow;
+        ensurePlatformsUpTo(nextRow + 22);
+      }
+
+      function finishGame(reason, color) {
+        gameOver = true;
+        holdDir = null;
+        if (score > bestScore) {
+          bestScore = score;
+          saveBest(bestScore);
+        }
+        lblInfo.textContent = reason + " Final: " + score + " (" + maxRowReached + "m). Tap Restart.";
+        lblInfo.style.color = color || "#f87171";
+        render();
+      }
+
+      function step(dt) {
+        if (gameOver) return;
+
+        if (started) {
+          timeLeft = Math.max(0, timeLeft - dt);
+          if (timeLeft <= 0) {
+            finishGame("Time up!", "#facc15");
+            return;
+          }
+        }
+
+        if (holdDir !== null && !player.hopping && (performance.now() - holdStartTs) > 520) {
+          finishGame("Held too long and lost balance!", "#f87171");
+          return;
+        }
+
+        if (player.hopping) {
+          const speed = (holdDir !== null) ? 6.4 : 5.2;
+          player.hopT = Math.min(1, player.hopT + dt * speed);
+          const t = player.hopT;
+          player.x = player.startX + (player.targetCol - player.startX) * t;
+          player.y = player.startY + (player.targetRow - player.startY) * t;
+
+          if (t >= 1) {
+            player.hopping = false;
+            player.col = player.targetCol;
+            player.row = player.targetRow;
+            player.x = player.col;
+            player.y = player.row;
+
+            if (player.row > maxRowReached) {
+              const gained = (player.row - maxRowReached) * 10;
+              maxRowReached = player.row;
+              score += gained;
+            }
+
+            const landed = platformAt(player.row, player.col);
+            if (!landed) {
+              finishGame("Missed the platform!", "#f87171");
+              return;
+            }
+            if (landed.type === "cloud") {
+              finishGame("Stepped on a cloud!", "#f87171");
+              return;
+            }
+            if (landed.item === "coin") {
+              score += 25;
+              landed.item = null;
+            } else if (landed.item === "clock") {
+              timeLeft = Math.min(99, timeLeft + 3.5);
+              score += 15;
+              landed.item = null;
+              lblInfo.textContent = "+3.5s clock bonus!";
+              lblInfo.style.color = "#50c878";
+            }
+          }
+        }
+
+        const desiredCam = Math.max(0, player.row - 2.2);
+        cameraRow += (desiredCam - cameraRow) * Math.min(1, dt * 8);
+        if (player.row - cameraRow < -4.2) {
+          finishGame("Fell behind!", "#f87171");
+        }
+      }
+
+      function resizeCanvas() {
+        const dpr = Math.min(Math.max(window.devicePixelRatio || 1, 1), 3);
+        const vv = window.visualViewport;
+        const w = vv && vv.width ? vv.width : (document.documentElement.clientWidth || window.innerWidth || 360);
+        const h = vv && vv.height ? vv.height : (document.documentElement.clientHeight || window.innerHeight || 640);
+        const chrome = (topbar ? topbar.offsetHeight : 22) + lblStats.offsetHeight + lblInfo.offsetHeight + (controls ? controls.offsetHeight : 44) + 56;
+        boardW = Math.max(240, Math.floor(Math.min(w - 24, 480)));
+        boardH = Math.max(320, Math.floor(Math.min(h - chrome, 600)));
+        colW = boardW / COLS;
+        canvas.style.width = boardW + "px";
+        canvas.style.height = boardH + "px";
+        canvas.width = Math.round(boardW * dpr);
+        canvas.height = Math.round(boardH * dpr);
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        render();
+      }
+
+      function rowToScreenY(row) {
+        return boardH - 58 - (row - cameraRow) * ROW_GAP;
+      }
+
+      function render() {
+        // Day -> dusk -> night shift as altitude climbs
+        const nightMix = Math.min(1, Math.max(0, (maxRowReached - 25) / 45));
+        const r = Math.round(27 * (1 - nightMix) + 10 * nightMix);
+        const g = Math.round(40 * (1 - nightMix) + 14 * nightMix);
+        const b = Math.round(56 * (1 - nightMix) + 28 * nightMix);
+        ctx.fillStyle = "rgb(" + r + "," + g + "," + b + ")";
+        ctx.fillRect(0, 0, boardW, boardH);
+
+        // Subtle center divider cue
+        ctx.strokeStyle = "rgba(159, 179, 200, 0.12)";
+        ctx.setLineDash([4, 6]);
+        ctx.beginPath();
+        ctx.moveTo(boardW / 2, 0);
+        ctx.lineTo(boardW / 2, boardH);
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        // Platforms
+        for (const p of platforms) {
+          const sy = rowToScreenY(p.row);
+          if (sy < -40 || sy > boardH + 40) continue;
+          const px = p.col * colW + 6;
+          const pw = colW - 12;
+
+          if (p.type === "cloud") {
+            ctx.fillStyle = "rgba(226, 232, 240, 0.35)";
+            ctx.beginPath();
+            ctx.roundRect(px, sy - 8, pw, 18, 9);
+            ctx.fill();
+          } else if (p.type === "mud") {
+            ctx.fillStyle = p.mudCleared ? "#57534e" : "#7c4a2d";
+            ctx.beginPath();
+            ctx.roundRect(px, sy - 7, pw, 16, 6);
+            ctx.fill();
+          } else if (p.type === "mushroom") {
+            ctx.fillStyle = "#c084fc";
+            ctx.beginPath();
+            ctx.roundRect(px, sy - 8, pw, 18, 9);
+            ctx.fill();
+          } else {
+            ctx.fillStyle = "#50c878";
+            ctx.beginPath();
+            ctx.roundRect(px, sy - 7, pw, 15, 5);
+            ctx.fill();
+          }
+
+          if (p.item === "coin") {
+            ctx.fillStyle = "#facc15";
+            ctx.beginPath();
+            ctx.arc(p.col * colW + colW / 2, sy - 24, 7, 0, Math.PI * 2);
+            ctx.fill();
+          } else if (p.item === "clock") {
+            ctx.strokeStyle = "#38bdf8";
+            ctx.lineWidth = 2.5;
+            ctx.beginPath();
+            ctx.arc(p.col * colW + colW / 2, sy - 24, 8, 0, Math.PI * 2);
+            ctx.stroke();
+          }
+        }
+
+        // Hopping entity
+        const arc = player.hopping ? Math.sin(player.hopT * Math.PI) * 26 : 0;
+        const px = player.x * colW + colW / 2;
+        const py = rowToScreenY(player.y) - 18 - arc;
+        ctx.fillStyle = "#38bdf8";
+        ctx.beginPath();
+        ctx.arc(px, py, Math.min(colW * 0.28, 18), 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = "#0b1018";
+        ctx.beginPath();
+        ctx.arc(px - 5, py - 3, 2.5, 0, Math.PI * 2);
+        ctx.arc(px + 5, py - 3, 2.5, 0, Math.PI * 2);
+        ctx.fill();
+
+        lblStats.textContent = "Score: " + score + " \u00b7 Time: " + timeLeft.toFixed(1) + "s \u00b7 Best: " + bestScore;
+      }
+
+      function beginHold(dir) {
+        holdDir = dir;
+        holdStartTs = performance.now();
+        triggerHop(dir);
+      }
+      function endHold() { holdDir = null; }
+
+      canvas.addEventListener("pointerdown", (e) => {
+        const rect = canvas.getBoundingClientRect();
+        const dir = (e.clientX - rect.left) < rect.width / 2 ? -1 : 1;
+        try { canvas.setPointerCapture(e.pointerId); } catch (_) {}
+        beginHold(dir);
+      });
+      canvas.addEventListener("pointerup", endHold);
+      canvas.addEventListener("pointercancel", endHold);
+
+      btnLeft.addEventListener("pointerdown", () => beginHold(-1));
+      btnRight.addEventListener("pointerdown", () => beginHold(1));
+      window.addEventListener("pointerup", endHold);
+
+      window.addEventListener("keydown", (e) => {
+        if (e.repeat) return;
+        if (e.key === "ArrowLeft" || e.key === "a" || e.key === "A") beginHold(-1);
+        if (e.key === "ArrowRight" || e.key === "d" || e.key === "D") beginHold(1);
+      });
+      window.addEventListener("keyup", (e) => {
+        if (["ArrowLeft", "a", "A", "ArrowRight", "d", "D"].includes(e.key)) endHold();
+      });
+
+      btnRestart.addEventListener("click", resetGame);
+      window.addEventListener("resize", resizeCanvas);
+      if (window.visualViewport) window.visualViewport.addEventListener("resize", resizeCanvas);
+
+      function loop(ts) {
+        if (lastTs) {
+          const dt = Math.min(0.05, (ts - lastTs) / 1000);
+          step(dt);
+          render();
+        }
+        lastTs = ts;
+        requestAnimationFrame(loop);
+      }
+
+      resetGame();
+      resizeCanvas();
+      requestAnimationFrame(loop);
+    })();
+  </script>
+</body>
+</html>
