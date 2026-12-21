@@ -42,29 +42,46 @@
       background: #1b2838;
       border-radius: 8px;
       display: block;
+      flex: 0 0 auto;
       cursor: pointer;
       touch-action: none;
       -webkit-tap-highlight-color: transparent;
     }
     .controls {
       display: flex;
-      gap: 8px;
+      flex-wrap: wrap;
+      gap: 10px 12px;
       width: 100%;
       max-width: 480px;
-      justify-content: center;
+      justify-content: space-between;
     }
     button {
       border: none;
-      border-radius: 6px;
-      padding: 10px 12px;
-      font-size: 0.9rem;
+      border-radius: 8px;
+      padding: 12px 16px;
       font-weight: 700;
       cursor: pointer;
       color: #ffffff;
       background: #2b3648;
-      flex: 1 1 0;
+      touch-action: manipulation;
+      -webkit-tap-highlight-color: transparent;
     }
     button:active { opacity: 0.85; }
+    #btnLeft, #btnRight {
+      flex: 1 1 calc(50% - 6px);
+      min-height: 82px;
+      font-size: 1.16rem;
+    }
+    #btnLeft { text-align: left; padding-left: 18px; }
+    #btnRight { text-align: right; padding-right: 18px; }
+    #btnRestart {
+      flex: 1 1 100%;
+      min-height: 48px;
+      background: #1e2636;
+      border: 1px solid #2b3648;
+      color: #cbd5e1;
+      font-size: 0.92rem;
+    }
   </style>
 </head>
 <body>
@@ -73,8 +90,8 @@
     <span>Sky Hop</span>
   </div>
   <div id="stats" class="stats">Score: 0 &middot; Time: 64.0s &middot; Best: 0</div>
-  <div id="info" class="info">Tap left or right half to hop up. Avoid clouds, grab clocks.</div>
-  <canvas id="board"></canvas>
+  <div id="info" class="info">Tap left or right half to hop onto green platforms. Avoid white clouds.</div>
+  <canvas id="board" width="360" height="420"></canvas>
   <div id="controls" class="controls">
     <button id="btnLeft" type="button">&larr; Hop Left</button>
     <button id="btnRight" type="button">Hop Right &rarr;</button>
@@ -92,7 +109,7 @@
       const lblStats = document.getElementById("stats");
       const lblInfo = document.getElementById("info");
       const canvas = document.getElementById("board");
-      const ctx = canvas ? canvas.getContext("2d") : null;
+      const ctx = canvas && canvas.getContext ? canvas.getContext("2d") : null;
       const controls = document.getElementById("controls");
       const btnLeft = document.getElementById("btnLeft");
       const btnRight = document.getElementById("btnRight");
@@ -100,17 +117,36 @@
 
       if (!canvas || !ctx || !lblStats || !lblInfo) return;
 
+      window.addEventListener("error", (ev) => {
+        lblInfo.textContent = "Error: " + (ev.message || "script error");
+        lblInfo.style.color = "#f87171";
+      });
+
+      function roundRectPath(x, y, w, h, r) {
+        const rad = Math.max(0, Math.min(r, w / 2, h / 2));
+        ctx.beginPath();
+        ctx.moveTo(x + rad, y);
+        ctx.arcTo(x + w, y, x + w, y + h, rad);
+        ctx.arcTo(x + w, y + h, x, y + h, rad);
+        ctx.arcTo(x, y + h, x, y, rad);
+        ctx.arcTo(x, y, x + w, y, rad);
+        ctx.closePath();
+      }
+
       let boardW = 360;
-      let boardH = 540;
+      let boardH = 420;
       let colW = boardW / COLS;
 
       let platforms = [];
+      let goldenRow = -1;
+      let goldenCol = 2;
+
       let player = {
         col: 2, row: 0,
         x: 2, y: 0,
         startX: 2, startY: 0,
         targetCol: 2, targetRow: 0,
-        hopT: 1, hopping: false, hopRows: 1,
+        hopT: 1, hopping: false,
         falling: false, fallVy: 0, fallReason: ""
       };
       let cameraRow = 0;
@@ -135,103 +171,118 @@
         try { localStorage.setItem(BEST_KEY, String(val)); } catch (_) {}
       }
 
-      function pickPlatformType(row) {
-        if (row <= 1) return "grass";
-        const r = Math.random();
-        if (row > 10 && r < 0.16) return "cloud";
-        if (r < 0.30) return "mud";
-        if (r < 0.40) return "mushroom";
-        return "grass";
+      function platformAt(row, col) {
+        for (let i = 0; i < platforms.length; i++) {
+          if (platforms[i].row === row && platforms[i].col === col) return platforms[i];
+        }
+        return null;
+      }
+
+      function addPlatform(row, col, type) {
+        const existing = platformAt(row, col);
+        if (existing) {
+          if (type === "grass") existing.type = "grass";
+          return existing;
+        }
+        let item = null;
+        if (row > 0 && type === "grass") {
+          const roll = Math.random();
+          if (roll < 0.11) item = "clock";
+          else if (roll < 0.36) item = "coin";
+        }
+        const plat = { row, col, type, item };
+        platforms.push(plat);
+        return plat;
+      }
+
+      function nextDiagonalCol(col) {
+        if (col === 0) return 1;
+        if (col === COLS - 1) return COLS - 2;
+        return Math.random() < 0.5 ? col - 1 : col + 1;
       }
 
       function ensurePlatformsUpTo(topRow) {
-        const highest = platforms.reduce((m, p) => Math.max(m, p.row), -1);
-        for (let row = highest + 1; row <= topRow; row++) {
-          const count = row === 0 ? COLS : (Math.random() < 0.55 ? 2 : 3);
-          const cols = [];
-          if (row === 0) {
-            for (let c = 0; c < COLS; c++) cols.push(c);
-          } else {
-            const prev = platforms.filter((p) => p.row === row - 1 && p.type !== "cloud");
-            const anchor = prev.length ? prev[Math.floor(Math.random() * prev.length)].col : Math.floor(Math.random() * COLS);
-            const near = Math.max(0, Math.min(COLS - 1, anchor + (Math.random() < 0.5 ? -1 : 1)));
-            cols.push(near);
-            while (cols.length < count) {
-              const c = Math.floor(Math.random() * COLS);
-              if (!cols.includes(c)) cols.push(c);
+        while (goldenRow < topRow) {
+          if (goldenRow === -1) {
+            goldenRow = 0;
+            goldenCol = 2;
+            for (let c = 0; c < COLS; c++) addPlatform(0, c, "grass");
+            continue;
+          }
+
+          const nextRow = goldenRow + 1;
+          const nextCol = nextDiagonalCol(goldenCol);
+          addPlatform(nextRow, nextCol, "grass");
+
+          const cloudTargets = Math.random() < 0.65 ? 1 : 2;
+          let placed = 0;
+          let guard = 0;
+          while (placed < cloudTargets && guard < 12) {
+            guard++;
+            const c = Math.floor(Math.random() * COLS);
+            if (c !== nextCol && !platformAt(nextRow, c)) {
+              addPlatform(nextRow, c, "cloud");
+              placed++;
             }
           }
 
-          for (const col of cols) {
-            const type = pickPlatformType(row);
-            let item = null;
-            if (row > 0 && type !== "cloud") {
-              const roll = Math.random();
-              if (roll < 0.11) item = "clock";
-              else if (roll < 0.36) item = "coin";
-            }
-            platforms.push({ row, col, type, mudCleared: false, item });
-          }
+          goldenRow = nextRow;
+          goldenCol = nextCol;
+        }
+
+        const minKeepRow = Math.floor(cameraRow) - 12;
+        if (minKeepRow > 2) {
+          platforms = platforms.filter((p) => p.row >= minKeepRow);
         }
       }
 
       function resetGame() {
         platforms = [];
+        goldenRow = -1;
+        goldenCol = 2;
+        cameraRow = 0;
         ensurePlatformsUpTo(26);
         player = {
           col: 2, row: 0,
           x: 2, y: 0,
           startX: 2, startY: 0,
           targetCol: 2, targetRow: 0,
-          hopT: 1, hopping: false, hopRows: 1,
+          hopT: 1, hopping: false,
           falling: false, fallVy: 0, fallReason: ""
         };
-        cameraRow = 0;
         maxRowReached = 0;
         score = 0;
         timeLeft = INITIAL_TIME;
         started = false;
         gameOver = false;
         holdDir = null;
-        lblInfo.textContent = "Tap left or right half to hop up. Avoid clouds, grab clocks.";
+        lblInfo.textContent = "Tap left or right half to hop onto green platforms. Avoid white clouds.";
         lblInfo.style.color = "#9fb3c8";
         render();
       }
 
-      function platformAt(row, col) {
-        return platforms.find((p) => p.row === row && p.col === col) || null;
-      }
-
       function triggerHop(dir) {
         if (gameOver || player.falling || player.hopping) return;
+
+        const nextCol = player.col + dir;
+        if (nextCol < 0 || nextCol >= COLS) return;
+
         started = true;
-
-        const currentPlat = platformAt(player.row, player.col);
-        if (currentPlat && currentPlat.type === "mud" && !currentPlat.mudCleared) {
-          currentPlat.mudCleared = true;
-          lblInfo.textContent = "Mud freed! Tap again to hop up.";
-          lblInfo.style.color = "#facc15";
-          return;
-        }
-
-        const stepRows = (currentPlat && currentPlat.type === "mushroom") ? 2 : 1;
-        const nextCol = Math.max(0, Math.min(COLS - 1, player.col + dir));
-        const nextRow = player.row + stepRows;
+        const nextRow = player.row + 1;
+        ensurePlatformsUpTo(nextRow + 22);
 
         player.hopping = true;
         player.hopT = 0;
-        player.hopRows = stepRows;
         player.startX = player.x;
         player.startY = player.y;
         player.targetCol = nextCol;
         player.targetRow = nextRow;
-        ensurePlatformsUpTo(nextRow + 22);
       }
 
       function startFreeFall(reason) {
         player.falling = true;
         player.hopping = false;
-        player.fallVy = 1.5; // slight initial downward kick (rows/sec)
+        player.fallVy = 1.5;
         player.fallReason = reason;
         holdDir = null;
         lblInfo.textContent = reason;
@@ -254,9 +305,8 @@
       function step(dt) {
         if (gameOver) return;
 
-        // Free-fall physics
         if (player.falling) {
-          player.fallVy += 26 * dt; // gravity in rows/sec^2
+          player.fallVy += 26 * dt;
           player.y -= player.fallVy * dt;
           if (rowToScreenY(player.y) > boardH + 60) {
             finishGame(player.fallReason, "#f87171");
@@ -328,12 +378,16 @@
 
       function resizeCanvas() {
         const dpr = Math.min(Math.max(window.devicePixelRatio || 1, 1), 3);
-        const vv = window.visualViewport;
-        const w = vv && vv.width ? vv.width : (document.documentElement.clientWidth || window.innerWidth || 360);
-        const h = vv && vv.height ? vv.height : (document.documentElement.clientHeight || window.innerHeight || 640);
-        const chrome = (topbar ? topbar.offsetHeight : 22) + lblStats.offsetHeight + lblInfo.offsetHeight + (controls ? controls.offsetHeight : 44) + 56;
+        const w = document.documentElement.clientWidth || window.innerWidth || 360;
+        const h = window.innerHeight || document.documentElement.clientHeight || 640;
+        const chrome =
+          (topbar ? topbar.offsetHeight : 22) +
+          lblStats.offsetHeight +
+          lblInfo.offsetHeight +
+          (controls ? controls.offsetHeight : 152) +
+          72;
         boardW = Math.max(240, Math.floor(Math.min(w - 24, 480)));
-        boardH = Math.max(320, Math.floor(Math.min(h - chrome, 600)));
+        boardH = Math.max(260, Math.floor(Math.min(h - chrome, 520)));
         colW = boardW / COLS;
         canvas.style.width = boardW + "px";
         canvas.style.height = boardH + "px";
@@ -355,39 +409,36 @@
         ctx.fillStyle = "rgb(" + r + "," + g + "," + b + ")";
         ctx.fillRect(0, 0, boardW, boardH);
 
-        ctx.strokeStyle = "rgba(159, 179, 200, 0.12)";
-        ctx.setLineDash([4, 6]);
-        ctx.beginPath();
-        ctx.moveTo(boardW / 2, 0);
-        ctx.lineTo(boardW / 2, boardH);
-        ctx.stroke();
-        ctx.setLineDash([]);
+        ctx.strokeStyle = "rgba(159, 179, 200, 0.08)";
+        ctx.lineWidth = 1;
+        for (let c = 1; c < COLS; c++) {
+          const gx = Math.round(c * colW) + 0.5;
+          ctx.beginPath();
+          ctx.moveTo(gx, 0);
+          ctx.lineTo(gx, boardH);
+          ctx.stroke();
+        }
 
-        for (const p of platforms) {
+        for (let i = 0; i < platforms.length; i++) {
+          const p = platforms[i];
           const sy = rowToScreenY(p.row);
           if (sy < -40 || sy > boardH + 40) continue;
           const px = p.col * colW + 6;
           const pw = colW - 12;
 
           if (p.type === "cloud") {
-            ctx.fillStyle = "rgba(226, 232, 240, 0.35)";
-            ctx.beginPath();
-            ctx.roundRect(px, sy - 8, pw, 18, 9);
+            const cx = p.col * colW + colW / 2;
+            ctx.fillStyle = "#ffffff";
+            roundRectPath(px, sy - 6, pw, 14, 7);
             ctx.fill();
-          } else if (p.type === "mud") {
-            ctx.fillStyle = p.mudCleared ? "#57534e" : "#7c4a2d";
             ctx.beginPath();
-            ctx.roundRect(px, sy - 7, pw, 16, 6);
-            ctx.fill();
-          } else if (p.type === "mushroom") {
-            ctx.fillStyle = "#c084fc";
-            ctx.beginPath();
-            ctx.roundRect(px, sy - 8, pw, 18, 9);
+            ctx.arc(cx - pw * 0.22, sy - 6, 9, 0, Math.PI * 2);
+            ctx.arc(cx + pw * 0.02, sy - 10, 11, 0, Math.PI * 2);
+            ctx.arc(cx + pw * 0.24, sy - 6, 8, 0, Math.PI * 2);
             ctx.fill();
           } else {
             ctx.fillStyle = "#50c878";
-            ctx.beginPath();
-            ctx.roundRect(px, sy - 7, pw, 15, 5);
+            roundRectPath(px, sy - 7, pw, 15, 5);
             ctx.fill();
           }
 
@@ -405,7 +456,6 @@
           }
         }
 
-        // Hopping / falling entity
         const arc = player.hopping ? Math.sin(player.hopT * Math.PI) * 26 : 0;
         const px = player.x * colW + colW / 2;
         const py = rowToScreenY(player.y) - 18 - arc;
@@ -462,15 +512,14 @@
 
       btnRestart.addEventListener("click", resetGame);
       window.addEventListener("resize", resizeCanvas);
-      if (window.visualViewport) window.visualViewport.addEventListener("resize", resizeCanvas);
 
       function loop(ts) {
         if (lastTs) {
           const dt = Math.min(0.05, (ts - lastTs) / 1000);
           step(dt);
-          render();
         }
         lastTs = ts;
+        render();
         requestAnimationFrame(loop);
       }
 
