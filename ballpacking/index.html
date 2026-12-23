@@ -1,0 +1,264 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>Ball Bin Packing</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 100%;
+      min-height: 100svh;
+      background: #141923;
+      color: #e6edf3;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      padding: 14px 12px 24px;
+      gap: 10px;
+    }
+    .hud { font-size: 0.98rem; font-weight: 700; text-align: center; }
+    .info { font-size: 0.85rem; color: #9fb3c8; text-align: center; min-height: 1.25em; }
+    .tray {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      justify-content: center;
+      max-width: 540px;
+    }
+    .color-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      border: 2px solid transparent;
+      border-radius: 999px;
+      padding: 8px 14px;
+      background: #1e2636;
+      color: #fff;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .color-btn.selected { border-color: #38bdf8; }
+    .color-btn.placed { opacity: 0.35; cursor: not-allowed; }
+    .dot { width: 14px; height: 14px; border-radius: 50%; display: inline-block; }
+    .boxes {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(156px, 1fr));
+      gap: 10px;
+      width: 100%;
+      max-width: 540px;
+    }
+    .box {
+      background: #1b2838;
+      border: 2px solid #2b3648;
+      border-radius: 8px;
+      padding: 10px;
+      min-height: 88px;
+      cursor: pointer;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .box.active { border-color: #38bdf8; }
+    .box-head { font-size: 0.78rem; color: #9fb3c8; display: flex; justify-content: space-between; }
+    .balls { display: flex; flex-wrap: wrap; gap: 6px; }
+    .ball { width: 15px; height: 15px; border-radius: 50%; border: 1px solid rgba(255,255,255,0.25); }
+    .actions { display: flex; gap: 8px; width: 100%; max-width: 540px; }
+    button.ctrl {
+      flex: 1 1 0;
+      border: none;
+      border-radius: 8px;
+      padding: 12px;
+      font-weight: 700;
+      background: #2b3648;
+      color: #fff;
+      cursor: pointer;
+    }
+  </style>
+</head>
+<body>
+  <div id="hud" class="hud">Boxes: 0 &middot; FFD: 0 &middot; Min: 0</div>
+  <div id="info" class="info">Same-color balls cannot be split. Select a color group and click a box (cap 4).</div>
+  <div id="tray" class="tray"></div>
+  <div id="boxes" class="boxes"></div>
+  <div class="actions">
+    <button id="btnAddBox" class="ctrl" type="button">+ New Box</button>
+    <button id="btnUndo" class="ctrl" type="button">Undo</button>
+    <button id="btnNew" class="ctrl" type="button">New Round</button>
+  </div>
+
+  <script>
+    (function () {
+      const CAP = 12;
+      const PALETTE = [
+        { id: "red", name: "Red", hex: "#ef4444" },
+        { id: "blue", name: "Blue", hex: "#3b82f6" },
+        { id: "yellow", name: "Yellow", hex: "#facc15" },
+        { id: "green", name: "Green", hex: "#22c55e" },
+        { id: "purple", name: "Purple", hex: "#a855f7" },
+        { id: "orange", name: "Orange", hex: "#f97316" }
+      ];
+
+      const hud = document.getElementById("hud");
+      const info = document.getElementById("info");
+      const trayEl = document.getElementById("tray");
+      const boxesEl = document.getElementById("boxes");
+      const btnAddBox = document.getElementById("btnAddBox");
+      const btnUndo = document.getElementById("btnUndo");
+      const btnNew = document.getElementById("btnNew");
+
+      let groups = []; // { id, name, hex, count, placed }
+      let selectedId = null;
+      let boxes = []; // array of arrays of group objects
+      let activeBox = 0;
+      let history = []; // { boxIdx, group }
+      let ffdTarget = 0;
+      let lowerBound = 0;
+
+      function boxLoad(box) {
+        return box.reduce((sum, g) => sum + g.count, 0);
+      }
+
+      // First-Fit Decreasing on indivisible color groups
+      function computeFFD(groupList) {
+        const sorted = [...groupList].sort((a, b) => b.count - a.count);
+        const bins = [];
+        for (const g of sorted) {
+          let placed = false;
+          for (const bin of bins) {
+            if (boxLoad(bin) + g.count <= CAP) {
+              bin.push(g);
+              placed = true;
+              break;
+            }
+          }
+          if (!placed) bins.push([g]);
+        }
+        return bins.length;
+      }
+
+      function newRound() {
+        const countInRound = 5 + Math.floor(Math.random() * 2); // 5 or 6 colors
+        groups = PALETTE.slice(0, countInRound).map((p) => ({
+          ...p,
+          count: 1 + Math.floor(Math.random() * CAP), // 1..12
+          placed: false
+        }));
+
+        const totalBalls = groups.reduce((s, g) => s + g.count, 0);
+        lowerBound = Math.ceil(totalBalls / CAP);
+        ffdTarget = computeFFD(groups);
+
+        boxes = [[]];
+        activeBox = 0;
+        history = [];
+        selectedId = groups[0].id;
+        info.textContent = "Match or beat FFD (" + ffdTarget + " boxes). Lower bound: " + lowerBound + ".";
+        info.style.color = "#9fb3c8";
+        render();
+      }
+
+      function render() {
+        trayEl.innerHTML = "";
+        for (const g of groups) {
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.className = "color-btn" + (selectedId === g.id ? " selected" : "") + (g.placed ? " placed" : "");
+          btn.disabled = g.placed;
+          btn.innerHTML = '<span class="dot" style="background:' + g.hex + '"></span>' + g.name + " (" + g.count + ")";
+          btn.addEventListener("click", () => {
+            if (g.placed) return;
+            selectedId = g.id;
+            render();
+          });
+          trayEl.appendChild(btn);
+        }
+
+        boxesEl.innerHTML = "";
+        boxes.forEach((box, idx) => {
+          const used = boxLoad(box);
+          const card = document.createElement("div");
+          card.className = "box" + (idx === activeBox ? " active" : "");
+
+          const head = document.createElement("div");
+          head.className = "box-head";
+          head.innerHTML = "<span>Box " + (idx + 1) + "</span><span>" + used + "/" + CAP + "</span>";
+
+          const balls = document.createElement("div");
+          balls.className = "balls";
+          for (const g of box) {
+            for (let i = 0; i < g.count; i++) {
+              const b = document.createElement("span");
+              b.className = "ball";
+              b.style.background = g.hex;
+              balls.appendChild(b);
+            }
+          }
+
+          card.appendChild(head);
+          card.appendChild(balls);
+          card.addEventListener("click", () => {
+            activeBox = idx;
+            const grp = groups.find((g) => g.id === selectedId);
+            if (!grp || grp.placed) {
+              render();
+              return;
+            }
+            if (used + grp.count <= CAP) {
+              box.push(grp);
+              grp.placed = true;
+              history.push({ boxIdx: idx, group: grp });
+              const nextAvail = groups.find((g) => !g.placed);
+              selectedId = nextAvail ? nextAvail.id : null;
+              info.textContent = "Placed " + grp.name + " (" + grp.count + ") in Box " + (idx + 1) + ".";
+              info.style.color = "#9fb3c8";
+            } else {
+              info.textContent = "Box " + (idx + 1) + " only has " + (CAP - used) + " slot(s) left.";
+              info.style.color = "#f87171";
+            }
+            render();
+          });
+          boxesEl.appendChild(card);
+        });
+
+        const remaining = groups.filter((g) => !g.placed).length;
+        const nonEmpty = boxes.filter((b) => b.length > 0).length;
+        hud.textContent = "Boxes: " + nonEmpty + " \u00b7 FFD: " + ffdTarget + " \u00b7 Min: " + lowerBound + " \u00b7 Groups left: " + remaining;
+
+        if (remaining === 0) {
+          if (nonEmpty < ffdTarget) {
+            info.textContent = "Beat FFD! Used " + nonEmpty + " vs FFD " + ffdTarget + ".";
+            info.style.color = "#50c878";
+          } else if (nonEmpty === ffdTarget) {
+            info.textContent = "Matched FFD (" + ffdTarget + " boxes).";
+            info.style.color = "#38bdf8";
+          } else {
+            info.textContent = "Packed in " + nonEmpty + " boxes (FFD was " + ffdTarget + ").";
+            info.style.color = "#facc15";
+          }
+        }
+      }
+
+      btnAddBox.addEventListener("click", () => {
+        boxes.push([]);
+        activeBox = boxes.length - 1;
+        render();
+      });
+
+      btnUndo.addEventListener("click", () => {
+        const last = history.pop();
+        if (!last) return;
+        boxes[last.boxIdx].pop();
+        last.group.placed = false;
+        selectedId = last.group.id;
+        activeBox = last.boxIdx;
+        render();
+      });
+
+      btnNew.addEventListener("click", newRound);
+      newRound();
+    })();
+  </script>
+</body>
+</html>
