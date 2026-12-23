@@ -75,7 +75,7 @@
 <body>
   <div class="topbar">
     <a href="../index.html">&larr; Games</a>
-    <span>Spanning Tree · Golomb (10V, 18E)</span>
+    <span>Spanning Tree &middot; Golomb (10V, 18E)</span>
   </div>
   <div id="hud" class="hud">Cost: 0 / Goal: 0 &middot; Components: 0/10 &middot; Solved: 0</div>
   <div id="info" class="info">Tap edges to toggle them until all 10 vertices are connected at minimum cost.</div>
@@ -258,8 +258,8 @@
           const a = V[u];
           const b = V[v];
           const mid = evalCurve(a, b, cp, 0.5);
-          const lx = Math.max(20, Math.min(canvas.width - 20, mid.x));
-          const ly = Math.max(20, Math.min(canvas.height - 20, mid.y));
+          const lx = Math.max(22, Math.min(canvas.width - 22, mid.x));
+          const ly = Math.max(22, Math.min(canvas.height - 22, mid.y));
           const w = 1 + Math.floor(Math.random() * 15);
           return { id, u, v, cp, lx, ly, w, selected: false, inMst: false };
         });
@@ -323,11 +323,11 @@
         for (const e of edges) {
           ctx.fillStyle = "#0f172a";
           ctx.beginPath();
-          ctx.arc(e.lx, e.ly, 11, 0, Math.PI * 2);
+          ctx.arc(e.lx, e.ly, 14, 0, Math.PI * 2);
           ctx.fill();
 
           ctx.fillStyle = e.selected ? "#50c878" : (showMst && e.inMst ? "#facc15" : "#cbd5e1");
-          ctx.font = "700 10px sans-serif";
+          ctx.font = e.w >= 10 ? "700 12px sans-serif" : "700 13px sans-serif";
           ctx.textAlign = "center";
           ctx.textBaseline = "middle";
           ctx.fillText(String(e.w), e.lx, e.ly);
@@ -338,12 +338,12 @@
           ctx.strokeStyle = "#e6edf3";
           ctx.lineWidth = 2;
           ctx.beginPath();
-          ctx.arc(pt.x, pt.y, 13, 0, Math.PI * 2);
+          ctx.arc(pt.x, pt.y, 15, 0, Math.PI * 2);
           ctx.fill();
           ctx.stroke();
 
           ctx.fillStyle = "#ffffff";
-          ctx.font = "700 11px sans-serif";
+          ctx.font = "700 13px sans-serif";
           ctx.textAlign = "center";
           ctx.textBaseline = "middle";
           ctx.fillText(String(idx), pt.x, pt.y);
