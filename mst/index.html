@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <title>Spanning Tree</title>
+  <title>Spanning Tree · Golomb Graph</title>
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; }
     html, body {
@@ -20,7 +20,7 @@
     }
     .topbar {
       width: 100%;
-      max-width: 520px;
+      max-width: 540px;
       display: flex;
       align-items: center;
       justify-content: space-between;
@@ -28,16 +28,16 @@
     }
     .topbar a { color: #9fb3c8; text-decoration: none; }
     .hud {
-      font-size: 0.98rem;
+      font-size: 0.96rem;
       font-weight: 700;
       text-align: center;
-      max-width: 520px;
+      max-width: 540px;
     }
     .info {
       font-size: 0.85rem;
       color: #9fb3c8;
       text-align: center;
-      max-width: 520px;
+      max-width: 540px;
       min-height: 1.25em;
     }
     canvas {
@@ -45,7 +45,7 @@
       border-radius: 10px;
       display: block;
       width: 100%;
-      max-width: 520px;
+      max-width: 540px;
       touch-action: manipulation;
       -webkit-tap-highlight-color: transparent;
       cursor: pointer;
@@ -54,7 +54,7 @@
       display: flex;
       gap: 8px;
       width: 100%;
-      max-width: 520px;
+      max-width: 540px;
     }
     button {
       flex: 1 1 0;
@@ -75,24 +75,21 @@
 <body>
   <div class="topbar">
     <a href="../index.html">&larr; Games</a>
-    <span>Spanning Tree</span>
+    <span>Spanning Tree · Golomb (10V, 18E)</span>
   </div>
-  <div id="hud" class="hud">Cost: 0 / Goal: 0 &middot; Components: 0 &middot; Solved: 0</div>
-  <div id="info" class="info">Tap edges to select or unselect them until the whole graph is connected.</div>
-  <canvas id="board" width="520" height="440"></canvas>
+  <div id="hud" class="hud">Cost: 0 / Goal: 0 &middot; Components: 0/10 &middot; Solved: 0</div>
+  <div id="info" class="info">Tap edges to toggle them until all 10 vertices are connected at minimum cost.</div>
+  <canvas id="board" width="540" height="500"></canvas>
   <div class="controls">
     <button id="btnUndo" type="button">Undo</button>
     <button id="btnClear" type="button">Clear</button>
     <button id="btnReveal" type="button">Show MST</button>
-    <button id="btnNew" type="button">New Graph</button>
+    <button id="btnNew" type="button">New Weights</button>
   </div>
 
   <script>
     (function () {
       const BEST_KEY = "aguadix_mst_solved_v1";
-      const MIN_LABEL_DIST = 28; // Minimum px between edge weight label centers
-      const MIN_NODE_LABEL_DIST = 24; // Keep labels clear of node circles
-
       const canvas = document.getElementById("board");
       const ctx = canvas.getContext("2d");
       const hud = document.getElementById("hud");
@@ -102,8 +99,52 @@
       const btnReveal = document.getElementById("btnReveal");
       const btnNew = document.getElementById("btnNew");
 
-      let nodes = [];
-      let edges = []; // { id, u, v, w, mx, my, selected, inMst }
+      // 0: center
+      // 1..6: inner ring (clockwise starting top)
+      // 7, 8, 9: outer perimeter vertices (top-left, top-right, bottom)
+      const V = [
+        { x: 270, y: 246 }, // 0 center
+        { x: 270, y: 172 }, // 1 top
+        { x: 336, y: 208 }, // 2 upper-right
+        { x: 336, y: 286 }, // 3 lower-right
+        { x: 270, y: 324 }, // 4 bottom
+        { x: 204, y: 286 }, // 5 lower-left
+        { x: 204, y: 208 }, // 6 upper-left
+        { x: 112, y: 156 }, // 7 outer top-left
+        { x: 428, y: 156 }, // 8 outer top-right
+        { x: 270, y: 446 }  // 9 outer bottom
+      ];
+
+      // 18 edges:
+      // - 6 spokes from 0 to 1..6
+      // - 6 curved petal arcs around the inner ring
+      // - 3 radial stems from inner ring to outer vertices 7, 8, 9
+      // - 3 outer perimeter arcs: 7-8, 8-9, 7-9
+      const EDGE_DEFS = [
+        [0, 1, null],
+        [0, 2, null],
+        [0, 3, null],
+        [0, 4, null],
+        [0, 5, null],
+        [0, 6, null],
+
+        [1, 2, { x: 322, y: 162 }],
+        [2, 3, { x: 364, y: 246 }],
+        [3, 4, { x: 322, y: 332 }],
+        [4, 5, { x: 218, y: 332 }],
+        [5, 6, { x: 176, y: 246 }],
+        [6, 1, { x: 218, y: 162 }],
+
+        [6, 7, null],
+        [2, 8, null],
+        [4, 9, null],
+
+        [7, 8, { x: 270, y: 8 }],
+        [8, 9, { x: 522, y: 360 }],
+        [7, 9, { x: 18, y: 360 }]
+      ];
+
+      let edges = [];
       let goalCost = 0;
       let history = [];
       let showMst = false;
@@ -140,7 +181,7 @@
           else { parent[rb] = ra; rank[ra]++; }
           return true;
         }
-        return { find, union };
+        return { union };
       }
 
       function computeKruskalMST(n, edgeList) {
@@ -169,14 +210,24 @@
         return comps;
       }
 
+      function evalCurve(a, b, cp, t) {
+        if (!cp) {
+          return { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t };
+        }
+        const u = 1 - t;
+        return {
+          x: u * u * a.x + 2 * u * t * cp.x + t * t * b.x,
+          y: u * u * a.y + 2 * u * t * cp.y + t * t * b.y
+        };
+      }
+
       function checkStatus() {
-        const selectedEdges = edges.filter((e) => e.selected);
-        const currentCost = selectedEdges.reduce((sum, e) => sum + e.w, 0);
-        const comps = countComponents(nodes.length);
+        const currentCost = edges.reduce((sum, e) => sum + (e.selected ? e.w : 0), 0);
+        const comps = countComponents(V.length);
 
         hud.textContent =
           "Cost: " + currentCost + " / Goal: " + goalCost +
-          " \u00b7 Components: " + comps + "/" + nodes.length +
+          " \u00b7 Components: " + comps + "/" + V.length +
           " \u00b7 Solved: " + solvedCount;
 
         if (comps === 1) {
@@ -187,129 +238,33 @@
               saveSolved(solvedCount);
               hud.textContent =
                 "Cost: " + currentCost + " / Goal: " + goalCost +
-                " \u00b7 Components: 1/" + nodes.length +
+                " \u00b7 Components: 1/" + V.length +
                 " \u00b7 Solved: " + solvedCount;
             }
-            info.textContent = "Connected at optimal MST cost (" + goalCost + ")!";
+            info.textContent = "Optimal MST on the Golomb graph (" + goalCost + ")!";
             info.style.color = "#50c878";
           } else {
-            info.textContent = "Connected, cost is " + currentCost + " (Goal: " + goalCost + "). Unselect or swap edges.";
+            info.textContent = "Connected at " + currentCost + " (Goal: " + goalCost + "). Swap or unselect edges.";
             info.style.color = "#facc15";
           }
         } else {
-          info.textContent = "Not connected yet (" + comps + " components left). Target MST cost: " + goalCost + ".";
+          info.textContent = "Not connected yet (" + comps + " components left). Goal MST: " + goalCost + ".";
           info.style.color = "#9fb3c8";
         }
       }
 
-      function isNearCollinear(candidate, existing, minAltitude, minSinAngle) {
-        for (let i = 0; i < existing.length; i++) {
-          const a = existing[i];
-          const dAP = Math.hypot(candidate.x - a.x, candidate.y - a.y);
-          for (let j = i + 1; j < existing.length; j++) {
-            const b = existing[j];
-            const abx = b.x - a.x;
-            const aby = b.y - a.y;
-            const abLen = Math.hypot(abx, aby);
-            if (abLen < 1e-6) continue;
+      function newWeights() {
+        edges = EDGE_DEFS.map(([u, v, cp], id) => {
+          const a = V[u];
+          const b = V[v];
+          const mid = evalCurve(a, b, cp, 0.5);
+          const lx = Math.max(20, Math.min(canvas.width - 20, mid.x));
+          const ly = Math.max(20, Math.min(canvas.height - 20, mid.y));
+          const w = 1 + Math.floor(Math.random() * 15);
+          return { id, u, v, cp, lx, ly, w, selected: false, inMst: false };
+        });
 
-            const cross = Math.abs(abx * (candidate.y - a.y) - aby * (candidate.x - a.x));
-            const altitude = cross / abLen;
-            if (altitude < minAltitude) return true;
-
-            const dBP = Math.hypot(candidate.x - b.x, candidate.y - b.y);
-            const minLeg = Math.min(dAP, dBP);
-            if (minLeg > 1e-6 && (altitude / minLeg) < minSinAngle) return true;
-          }
-        }
-        return false;
-      }
-
-      function filterOverlappingEdges(allNodes, candidates) {
-        // Prioritize shorter/lighter edges first
-        const sorted = [...candidates].sort((a, b) => a.w - b.w || a.id - b.id);
-        const kept = [];
-
-        for (const e of sorted) {
-          const hitsNode = allNodes.some((pt) => Math.hypot(e.mx - pt.x, e.my - pt.y) < MIN_NODE_LABEL_DIST);
-          const hitsLabel = kept.some((k) => Math.hypot(e.mx - k.mx, e.my - k.my) < MIN_LABEL_DIST);
-          if (!hitsNode && !hitsLabel) {
-            kept.push(e);
-          }
-        }
-
-        // Ensure graph remains connected by adding back the cheapest bridging edges if needed
-        const dsu = makeDSU(allNodes.length);
-        let comps = allNodes.length;
-        for (const e of kept) {
-          if (dsu.union(e.u, e.v)) comps--;
-        }
-        if (comps > 1) {
-          for (const e of sorted) {
-            if (kept.includes(e)) continue;
-            if (dsu.union(e.u, e.v)) {
-              kept.push(e);
-              comps--;
-              if (comps === 1) break;
-            }
-          }
-        }
-
-        // Re-index ids cleanly
-        return kept.map((e, idx) => ({ ...e, id: idx }));
-      }
-
-      function generateGraph() {
-        const n = 5 + Math.floor(Math.random() * 3); // 5..7 points
-        const padX = 58;
-        const padY = 54;
-        const minDist = 82;
-        nodes = [];
-
-        let guard = 0;
-        while (nodes.length < n && guard < 2400) {
-          guard++;
-          const x = padX + Math.random() * (canvas.width - padX * 2);
-          const y = padY + Math.random() * (canvas.height - padY * 2);
-          const candidate = { x, y };
-
-          const relax = guard > 1200 ? 0.55 : 1;
-          const tooClose = nodes.some((pt) => Math.hypot(pt.x - x, pt.y - y) < minDist * relax);
-          if (tooClose && guard < 2000) continue;
-
-          const minAltitude = 38 * relax;
-          const minSinAngle = guard > 1200 ? 0.14 : 0.24;
-          if (nodes.length >= 2 && isNearCollinear(candidate, nodes, minAltitude, minSinAngle) && guard < 2000) {
-            continue;
-          }
-
-          nodes.push(candidate);
-        }
-
-        const rawEdges = [];
-        let id = 0;
-        for (let i = 0; i < nodes.length; i++) {
-          for (let j = i + 1; j < nodes.length; j++) {
-            const a = nodes[i];
-            const b = nodes[j];
-            const dist = Math.hypot(a.x - b.x, a.y - b.y);
-            const jitter = 0.78 + Math.random() * 0.48;
-            const w = Math.max(1, Math.round((dist / 36) * jitter));
-            rawEdges.push({
-              id: id++,
-              u: i,
-              v: j,
-              w,
-              mx: (a.x + b.x) / 2,
-              my: (a.y + b.y) / 2,
-              selected: false,
-              inMst: false
-            });
-          }
-        }
-
-        edges = filterOverlappingEdges(nodes, rawEdges);
-        goalCost = computeKruskalMST(nodes.length, edges);
+        goalCost = computeKruskalMST(V.length, edges);
         history = [];
         showMst = false;
         btnReveal.textContent = "Show MST";
@@ -325,62 +280,73 @@
         checkStatus();
       }
 
-      function distToSegment(px, py, x1, y1, x2, y2) {
-        const dx = x2 - x1;
-        const dy = y2 - y1;
-        const lenSq = dx * dx + dy * dy;
-        if (lenSq === 0) return Math.hypot(px - x1, py - y1);
-        const t = Math.max(0, Math.min(1, ((px - x1) * dx + (py - y1) * dy) / lenSq));
-        return Math.hypot(px - (x1 + t * dx), py - (y1 + t * dy));
+      function distToEdge(px, py, e) {
+        const a = V[e.u];
+        const b = V[e.v];
+        const steps = e.cp ? 24 : 1;
+        let best = Infinity;
+        for (let i = 0; i < steps; i++) {
+          const p1 = evalCurve(a, b, e.cp, i / steps);
+          const p2 = evalCurve(a, b, e.cp, (i + 1) / steps);
+          const dx = p2.x - p1.x;
+          const dy = p2.y - p1.y;
+          const lenSq = dx * dx + dy * dy;
+          const t = lenSq === 0 ? 0 : Math.max(0, Math.min(1, ((px - p1.x) * dx + (py - p1.y) * dy) / lenSq));
+          const d = Math.hypot(px - (p1.x + t * dx), py - (p1.y + t * dy));
+          if (d < best) best = d;
+        }
+        return best;
       }
 
       function render() {
         ctx.fillStyle = "#1b2838";
         ctx.fillRect(0, 0, canvas.width, canvas.height);
 
-        // Draw candidate edges
         for (const e of edges) {
-          const a = nodes[e.u];
-          const b = nodes[e.v];
+          const a = V[e.u];
+          const b = V[e.v];
           const isMstHint = showMst && e.inMst;
 
           ctx.strokeStyle = e.selected
             ? "#50c878"
-            : (isMstHint ? "#facc15" : "rgba(148, 163, 184, 0.28)");
+            : (isMstHint ? "#facc15" : "rgba(148, 163, 184, 0.30)");
           ctx.lineWidth = e.selected ? 4.5 : (isMstHint ? 3 : 2);
           ctx.setLineDash(isMstHint && !e.selected ? [6, 5] : []);
           ctx.beginPath();
           ctx.moveTo(a.x, a.y);
-          ctx.lineTo(b.x, b.y);
+          if (e.cp) ctx.quadraticCurveTo(e.cp.x, e.cp.y, b.x, b.y);
+          else ctx.lineTo(b.x, b.y);
           ctx.stroke();
           ctx.setLineDash([]);
-
-          ctx.fillStyle = "#0f172a";
-          ctx.beginPath();
-          ctx.arc(e.mx, e.my, 11, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.fillStyle = e.selected ? "#50c878" : (isMstHint ? "#facc15" : "#cbd5e1");
-          ctx.font = "700 11px sans-serif";
-          ctx.textAlign = "center";
-          ctx.textBaseline = "middle";
-          ctx.fillText(String(e.w), e.mx, e.my);
         }
 
-        // Draw nodes (visual anchors only)
-        nodes.forEach((pt, idx) => {
+        for (const e of edges) {
+          ctx.fillStyle = "#0f172a";
+          ctx.beginPath();
+          ctx.arc(e.lx, e.ly, 11, 0, Math.PI * 2);
+          ctx.fill();
+
+          ctx.fillStyle = e.selected ? "#50c878" : (showMst && e.inMst ? "#facc15" : "#cbd5e1");
+          ctx.font = "700 10px sans-serif";
+          ctx.textAlign = "center";
+          ctx.textBaseline = "middle";
+          ctx.fillText(String(e.w), e.lx, e.ly);
+        }
+
+        V.forEach((pt, idx) => {
           ctx.fillStyle = "#1e293b";
           ctx.strokeStyle = "#e6edf3";
           ctx.lineWidth = 2;
           ctx.beginPath();
-          ctx.arc(pt.x, pt.y, 15, 0, Math.PI * 2);
+          ctx.arc(pt.x, pt.y, 13, 0, Math.PI * 2);
           ctx.fill();
           ctx.stroke();
 
           ctx.fillStyle = "#ffffff";
-          ctx.font = "700 12px sans-serif";
+          ctx.font = "700 11px sans-serif";
           ctx.textAlign = "center";
           ctx.textBaseline = "middle";
-          ctx.fillText(String(idx + 1), pt.x, pt.y);
+          ctx.fillText(String(idx), pt.x, pt.y);
         });
       }
 
@@ -390,11 +356,9 @@
         const y = (ev.clientY - rect.top) * (canvas.height / rect.height);
 
         let bestEdge = null;
-        let bestDist = 18;
+        let bestDist = 16;
         for (const e of edges) {
-          const a = nodes[e.u];
-          const b = nodes[e.v];
-          const d = distToSegment(x, y, a.x, a.y, b.x, b.y);
+          const d = distToEdge(x, y, e);
           if (d < bestDist) {
             bestDist = d;
             bestEdge = e;
@@ -425,9 +389,9 @@
         render();
       });
 
-      btnNew.addEventListener("click", generateGraph);
+      btnNew.addEventListener("click", newWeights);
 
-      generateGraph();
+      newWeights();
     })();
   </script>
 </body>
