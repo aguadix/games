@@ -1,0 +1,351 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>Convex Hull</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 100%;
+      min-height: 100svh;
+      background: #141923;
+      color: #e6edf3;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      padding: max(12px, env(safe-area-inset-top)) 12px max(18px, env(safe-area-inset-bottom));
+      gap: 10px;
+    }
+    .topbar {
+      width: 100%;
+      max-width: 540px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 0.85rem;
+    }
+    .topbar a { color: #9fb3c8; text-decoration: none; }
+    .hud {
+      font-size: 0.96rem;
+      font-weight: 700;
+      text-align: center;
+      max-width: 540px;
+    }
+    .info {
+      font-size: 0.85rem;
+      color: #9fb3c8;
+      text-align: center;
+      max-width: 540px;
+      min-height: 1.25em;
+    }
+    canvas {
+      background: #1b2838;
+      border-radius: 10px;
+      display: block;
+      width: 100%;
+      max-width: 540px;
+      touch-action: manipulation;
+      -webkit-tap-highlight-color: transparent;
+      cursor: pointer;
+    }
+    .controls {
+      display: flex;
+      gap: 8px;
+      width: 100%;
+      max-width: 540px;
+    }
+    button {
+      flex: 1 1 0;
+      border: none;
+      border-radius: 8px;
+      padding: 12px 10px;
+      font-weight: 700;
+      font-size: 0.92rem;
+      background: #2b3648;
+      color: #ffffff;
+      cursor: pointer;
+      touch-action: manipulation;
+    }
+    button:active { opacity: 0.85; }
+    button:disabled { opacity: 0.45; cursor: not-allowed; }
+  </style>
+</head>
+<body>
+  <div class="topbar">
+    <a href="../index.html">&larr; Games</a>
+    <span>Convex Hull (12 pts)</span>
+  </div>
+  <div id="hud" class="hud">Selected: 0 / Goal: 0 &middot; Matches: 0 &middot; Solved: 0</div>
+  <div id="info" class="info">Tap all points that form the convex hull.</div>
+  <canvas id="board" width="540" height="480"></canvas>
+  <div class="controls">
+    <button id="btnUndo" type="button">Undo</button>
+    <button id="btnClear" type="button">Clear</button>
+    <button id="btnReveal" type="button">Show Hull</button>
+    <button id="btnNew" type="button">New Points</button>
+  </div>
+
+  <script>
+    (function () {
+      const POINT_COUNT = 12;
+      const SOLVED_KEY = "aguadix_hull_solved_v1";
+      const canvas = document.getElementById("board");
+      const ctx = canvas.getContext("2d");
+      const hud = document.getElementById("hud");
+      const info = document.getElementById("info");
+      const btnUndo = document.getElementById("btnUndo");
+      const btnClear = document.getElementById("btnClear");
+      const btnReveal = document.getElementById("btnReveal");
+      const btnNew = document.getElementById("btnNew");
+
+      let points = [];       // { id, x, y, selected, inHull }
+      let hullOrder = [];    // indices in CCW order around the convex hull
+      let hullSet = new Set();
+      let history = [];
+      let showHull = false;
+      let solvedCount = loadSolved();
+      let roundScored = false;
+
+      function loadSolved() {
+        try {
+          const v = Number(localStorage.getItem(SOLVED_KEY) || 0);
+          return Number.isFinite(v) && v > 0 ? Math.floor(v) : 0;
+        } catch (_) { return 0; }
+      }
+
+      function saveSolved(v) {
+        try { localStorage.setItem(SOLVED_KEY, String(v)); } catch (_) {}
+      }
+
+      function cross(o, a, b) {
+        return (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x);
+      }
+
+      // Andrew's monotone chain: returns vertex indices in CCW order (no duplicate end)
+      function computeConvexHull(pts) {
+        const sorted = pts
+          .map((p, idx) => ({ idx, x: p.x, y: p.y }))
+          .sort((a, b) => a.x - b.x || a.y - b.y);
+
+        const lower = [];
+        for (const p of sorted) {
+          while (lower.length >= 2 && cross(lower[lower.length - 2], lower[lower.length - 1], p) <= 0) {
+            lower.pop();
+          }
+          lower.push(p);
+        }
+
+        const upper = [];
+        for (let i = sorted.length - 1; i >= 0; i--) {
+          const p = sorted[i];
+          while (upper.length >= 2 && cross(upper[upper.length - 2], upper[upper.length - 1], p) <= 0) {
+            upper.pop();
+          }
+          upper.push(p);
+        }
+
+        lower.pop();
+        upper.pop();
+        return lower.concat(upper).map((p) => p.idx);
+      }
+
+      function generatePoints() {
+        const padX = 56;
+        const padY = 52;
+        const minDist = 66;
+        points = [];
+
+        let guard = 0;
+        while (points.length < POINT_COUNT && guard < 3000) {
+          guard++;
+          const scale = guard > 1800 ? 0.65 : 1;
+          const x = padX + Math.random() * (canvas.width - padX * 2);
+          const y = padY + Math.random() * (canvas.height - padY * 2);
+          const tooClose = points.some((pt) => Math.hypot(pt.x - x, pt.y - y) < minDist * scale);
+          if (!tooClose || guard > 2600) {
+            points.push({ id: points.length, x, y, selected: false, inHull: false });
+          }
+        }
+
+        hullOrder = computeConvexHull(points);
+        hullSet = new Set(hullOrder);
+        for (const p of points) p.inHull = hullSet.has(p.id);
+
+        history = [];
+        showHull = false;
+        btnReveal.textContent = "Show Hull";
+        roundScored = false;
+        render();
+        checkStatus();
+      }
+
+      function sortByAngle(indices) {
+        if (indices.length < 3) return indices;
+        let cx = 0, cy = 0;
+        for (const idx of indices) {
+          cx += points[idx].x;
+          cy += points[idx].y;
+        }
+        cx /= indices.length;
+        cy /= indices.length;
+        return [...indices].sort((a, b) => {
+          const aa = Math.atan2(points[a].y - cy, points[a].x - cx);
+          const ab = Math.atan2(points[b].y - cy, points[b].x - cx);
+          return aa - ab;
+        });
+      }
+
+      function checkStatus() {
+        const selected = points.filter((p) => p.selected);
+        const goal = hullOrder.length;
+        const matches = selected.filter((p) => p.inHull).length;
+        const wrong = selected.length - matches;
+
+        hud.textContent =
+          "Selected: " + selected.length + " / Goal: " + goal +
+          " \u00b7 Matches: " + matches + "/" + goal +
+          " \u00b7 Solved: " + solvedCount;
+
+        if (selected.length === goal && wrong === 0) {
+          if (!roundScored) {
+            roundScored = true;
+            solvedCount++;
+            saveSolved(solvedCount);
+            hud.textContent =
+              "Selected: " + selected.length + " / Goal: " + goal +
+              " \u00b7 Matches: " + matches + "/" + goal +
+              " \u00b7 Solved: " + solvedCount;
+          }
+          info.textContent = "Exact convex hull (" + goal + " vertices)!";
+          info.style.color = "#50c878";
+        } else if (wrong > 0) {
+          info.textContent = wrong + " interior point" + (wrong > 1 ? "s" : "") + " selected. Unselect it to match goal " + goal + ".";
+          info.style.color = "#facc15";
+        } else if (matches > 0) {
+          info.textContent = (goal - matches) + " hull point" + (goal - matches > 1 ? "s" : "") + " remaining.";
+          info.style.color = "#9fb3c8";
+        } else {
+          info.textContent = "Tap all " + goal + " points that form the convex hull.";
+          info.style.color = "#9fb3c8";
+        }
+      }
+
+      function drawPolygon(indices, strokeStyle, fillStyle, lineWidth, dashed) {
+        if (indices.length < 2) return;
+        ctx.save();
+        ctx.strokeStyle = strokeStyle;
+        ctx.lineWidth = lineWidth;
+        if (dashed) ctx.setLineDash([6, 5]);
+        ctx.beginPath();
+        indices.forEach((idx, i) => {
+          const pt = points[idx];
+          if (i === 0) ctx.moveTo(pt.x, pt.y);
+          else ctx.lineTo(pt.x, pt.y);
+        });
+        if (indices.length >= 3) ctx.closePath();
+        if (fillStyle) {
+          ctx.fillStyle = fillStyle;
+          ctx.fill();
+        }
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      function render() {
+        ctx.fillStyle = "#1b2838";
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+        // Optional reveal of precalculated convex hull
+        if (showHull && hullOrder.length >= 3) {
+          drawPolygon(
+            hullOrder,
+            "#facc15",
+            "rgba(250, 204, 21, 0.10)",
+            2.5,
+            true
+          );
+        }
+
+        // Live preview polygon for currently selected points
+        const selectedIds = points.filter((p) => p.selected).map((p) => p.id);
+        if (selectedIds.length >= 2) {
+          const previewOrder = sortByAngle(selectedIds);
+          const allCorrect = selectedIds.every((id) => hullSet.has(id));
+          const isExact = allCorrect && selectedIds.length === hullOrder.length;
+          drawPolygon(
+            previewOrder,
+            isExact ? "#50c878" : (allCorrect ? "#38bdf8" : "#f87171"),
+            isExact ? "rgba(80, 200, 120, 0.14)" : null,
+            3,
+            false
+          );
+        }
+
+        // Draw points
+        for (const pt of points) {
+          const isHint = showHull && pt.inHull && !pt.selected;
+          ctx.fillStyle = pt.selected
+            ? (pt.inHull ? "#50c878" : "#ef4444")
+            : (isHint ? "#854d0e" : "#1e293b");
+          ctx.strokeStyle = pt.selected
+            ? "#ffffff"
+            : (isHint ? "#facc15" : "#e6edf3");
+          ctx.lineWidth = pt.selected || isHint ? 3 : 2;
+          ctx.beginPath();
+          ctx.arc(pt.x, pt.y, 17, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+
+          ctx.fillStyle = pt.selected ? "#0b1018" : "#ffffff";
+          ctx.font = "700 13px sans-serif";
+          ctx.textAlign = "center";
+          ctx.textBaseline = "middle";
+          ctx.fillText(String(pt.id + 1), pt.x, pt.y);
+        }
+      }
+
+      canvas.addEventListener("click", (ev) => {
+        const rect = canvas.getBoundingClientRect();
+        const x = (ev.clientX - rect.left) * (canvas.width / rect.width);
+        const y = (ev.clientY - rect.top) * (canvas.height / rect.height);
+
+        const hit = points.find((pt) => Math.hypot(pt.x - x, pt.y - y) <= 22);
+        if (!hit) return;
+
+        hit.selected = !hit.selected;
+        history.push(hit.id);
+        render();
+        checkStatus();
+      });
+
+      btnUndo.addEventListener("click", () => {
+        const lastId = history.pop();
+        if (lastId === undefined) return;
+        const pt = points[lastId];
+        if (pt) pt.selected = !pt.selected;
+        render();
+        checkStatus();
+      });
+
+      btnClear.addEventListener("click", () => {
+        for (const pt of points) pt.selected = false;
+        history = [];
+        render();
+        checkStatus();
+      });
+
+      btnReveal.addEventListener("click", () => {
+        showHull = !showHull;
+        btnReveal.textContent = showHull ? "Hide Hull" : "Show Hull";
+        render();
+      });
+
+      btnNew.addEventListener("click", generatePoints);
+
+      generatePoints();
+    })();
+  </script>
+</body>
+</html>
