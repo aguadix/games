@@ -1,0 +1,1512 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>Lode Runner — MSX 1984 Clone</title>
+<style>
+  :root {
+    --bg: #050510;
+    --panel: #0d1024;
+    --border: #2a3366;
+    --text: #e8ecff;
+    --accent: #ffd54a;
+    --cyan: #5ce1e6;
+    --brick: #d94b2b;
+    --btn-bg: #182046;
+    --btn-active: #2e3d80;
+  }
+
+  * {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+    -webkit-tap-highlight-color: transparent;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+
+  html, body {
+    width: 100%;
+    height: 100%;
+    background: var(--bg);
+    color: var(--text);
+    font-family: "Courier New", Courier, monospace;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: space-between;
+  }
+
+  /* Retro CRT subtle scanline wrapper */
+  .app-shell {
+    width: 100%;
+    height: 100%;
+    max-width: 960px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    padding: 6px;
+    gap: 6px;
+  }
+
+  /* Minimalist MSX-style HUD */
+  .hud {
+    width: 100%;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    background: var(--panel);
+    border: 2px solid var(--border);
+    border-radius: 6px;
+    padding: 6px 10px;
+    font-size: clamp(11px, 2.2vw, 15px);
+    font-weight: bold;
+    letter-spacing: 0.5px;
+    box-shadow: 0 2px 10px rgba(0, 0, 0, 0.6);
+    gap: 8px;
+  }
+
+  .hud-group {
+    display: flex;
+    align-items: center;
+    gap: clamp(8px, 2vw, 18px);
+  }
+
+  .hud-item span.label {
+    color: var(--cyan);
+    margin-right: 4px;
+  }
+
+  .hud-item span.val {
+    color: var(--accent);
+  }
+
+  .hud-actions {
+    display: flex;
+    gap: 6px;
+  }
+
+  .hud-btn {
+    background: var(--btn-bg);
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    padding: 3px 8px;
+    font-family: inherit;
+    font-size: clamp(10px, 2vw, 12px);
+    font-weight: bold;
+    cursor: pointer;
+    transition: background 0.1s;
+  }
+
+  .hud-btn:hover {
+    background: var(--btn-active);
+  }
+
+  .hud-btn:active {
+    transform: translateY(1px);
+  }
+
+  /* Canvas Stage */
+  .stage-wrap {
+    position: relative;
+    width: 100%;
+    flex: 1 1 auto;
+    min-height: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  canvas#game {
+    background: #000000;
+    border: 3px solid var(--border);
+    border-radius: 4px;
+    box-shadow: 0 0 24px rgba(32, 64, 180, 0.35);
+    image-rendering: pixelated;
+    image-rendering: crisp-edges;
+    display: block;
+    max-width: 100%;
+    max-height: 100%;
+  }
+
+  /* Overlay banner inside stage */
+  .overlay {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    background: rgba(4, 5, 16, 0.82);
+    border-radius: 4px;
+    text-align: center;
+    padding: 16px;
+    gap: 12px;
+    z-index: 10;
+  }
+
+  .overlay.hidden {
+    display: none;
+  }
+
+  .overlay h1 {
+    font-size: clamp(24px, 6vw, 44px);
+    color: var(--accent);
+    text-shadow: 3px 3px 0 #a83219, 0 0 18px rgba(255, 213, 74, 0.45);
+    letter-spacing: 3px;
+  }
+
+  .overlay .sub {
+    color: var(--cyan);
+    font-size: clamp(12px, 2.5vw, 16px);
+    line-height: 1.5;
+  }
+
+  .overlay .keys-hint {
+    color: #b8c2ea;
+    font-size: clamp(11px, 2vw, 13px);
+    background: rgba(18, 25, 60, 0.85);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 8px 14px;
+    line-height: 1.6;
+  }
+
+  .play-btn {
+    background: linear-gradient(180deg, #ffdf6b, #e09f1f);
+    color: #1a1200;
+    border: 2px solid #fff3b0;
+    border-radius: 6px;
+    padding: 10px 26px;
+    font-family: inherit;
+    font-size: clamp(14px, 3vw, 18px);
+    font-weight: bold;
+    letter-spacing: 1px;
+    cursor: pointer;
+    box-shadow: 0 4px 0 #8a5600, 0 6px 18px rgba(255, 200, 50, 0.35);
+    transition: transform 0.08s;
+  }
+
+  .play-btn:active {
+    transform: translateY(2px);
+    box-shadow: 0 2px 0 #8a5600;
+  }
+
+  /* Touch Controls (compact bar at bottom) */
+  .controls-bar {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 4px 2px;
+    gap: 12px;
+    flex-shrink: 0;
+  }
+
+  .dpad {
+    display: grid;
+    grid-template-columns: repeat(3, clamp(42px, 11vw, 54px));
+    grid-template-rows: repeat(2, clamp(38px, 9.5vw, 48px));
+    gap: 4px;
+  }
+
+  .dpad .empty {
+    visibility: hidden;
+  }
+
+  .dig-pad {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+  }
+
+  .ctrl-btn {
+    background: var(--btn-bg);
+    color: var(--text);
+    border: 2px solid var(--border);
+    border-radius: 8px;
+    font-family: inherit;
+    font-size: clamp(12px, 3vw, 15px);
+    font-weight: bold;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    touch-action: none;
+    box-shadow: 0 3px 0 #070a1c;
+    transition: background 0.06s, transform 0.06s;
+  }
+
+  .ctrl-btn.dig {
+    width: clamp(58px, 15vw, 76px);
+    height: clamp(46px, 12vw, 60px);
+    flex-direction: column;
+    font-size: clamp(10px, 2.5vw, 12px);
+    background: #3a1919;
+    border-color: #8f3a2e;
+    color: #ffd7c9;
+  }
+
+  .ctrl-btn.dig span.big {
+    font-size: clamp(13px, 3.2vw, 16px);
+    color: #ff9c7a;
+  }
+
+  .ctrl-btn.active,
+  .ctrl-btn:active {
+    background: var(--btn-active);
+    transform: translateY(2px);
+    box-shadow: 0 1px 0 #070a1c;
+  }
+
+  .ctrl-btn.dig.active,
+  .ctrl-btn.dig:active {
+    background: #6b2922;
+  }
+
+  @media (min-width: 820px) and (pointer: fine) {
+    .controls-bar {
+      opacity: 0.72;
+    }
+    .controls-bar:hover {
+      opacity: 1;
+    }
+  }
+</style>
+</head>
+<body>
+
+<div class="app-shell">
+  <!-- Minimalist Retro HUD -->
+  <header class="hud">
+    <div class="hud-group">
+      <div class="hud-item"><span class="label">SCORE</span><span class="val" id="hud-score">000000</span></div>
+      <div class="hud-item"><span class="label">LVL</span><span class="val" id="hud-level">1/3</span></div>
+      <div class="hud-item"><span class="label">LIVES</span><span class="val" id="hud-lives">5</span></div>
+      <div class="hud-item"><span class="label">GOLD</span><span class="val" id="hud-gold">0</span></div>
+    </div>
+    <div class="hud-actions">
+      <button class="hud-btn" id="btn-restart" title="Restart Level (R)">RESTART</button>
+      <button class="hud-btn" id="btn-mute" title="Toggle Sound (M)">SFX: ON</button>
+    </div>
+  </header>
+
+  <!-- Main Canvas Stage -->
+  <main class="stage-wrap" id="stage-wrap">
+    <canvas id="game"></canvas>
+
+    <!-- Title / Status Overlay -->
+    <div class="overlay" id="overlay">
+      <h1 id="ov-title">LODE RUNNER</h1>
+      <div class="sub" id="ov-sub">MSX 1984 EDITION — SINGLE FILE HTML5</div>
+      <div class="keys-hint" id="ov-keys">
+        <strong>MOVE:</strong> Arrow Keys / WASD &nbsp;|&nbsp;
+        <strong>DIG L:</strong> Z / Q &nbsp;|&nbsp;
+        <strong>DIG R:</strong> X / E<br>
+        <strong>RESTART:</strong> R &nbsp;|&nbsp; <strong>MUTE:</strong> M
+      </div>
+      <button class="play-btn" id="ov-btn">START GAME</button>
+    </div>
+  </main>
+
+  <!-- Touch-Friendly On-Screen Controls -->
+  <footer class="controls-bar">
+    <div class="dpad" aria-label="Directional Pad">
+      <div class="empty"></div>
+      <button class="ctrl-btn" data-key="up" aria-label="Up">▲</button>
+      <div class="empty"></div>
+      <button class="ctrl-btn" data-key="left" aria-label="Left">◄</button>
+      <button class="ctrl-btn" data-key="down" aria-label="Down">▼</button>
+      <button class="ctrl-btn" data-key="right" aria-label="Right">►</button>
+    </div>
+
+    <div class="dig-pad" aria-label="Dig Controls">
+      <button class="ctrl-btn dig" data-key="digLeft" aria-label="Dig Left">
+        <span class="big">↙</span>
+        <span>DIG L (Z)</span>
+      </button>
+      <button class="ctrl-btn dig" data-key="digRight" aria-label="Dig Right">
+        <span class="big">↘</span>
+        <span>DIG R (X)</span>
+      </button>
+    </div>
+  </footer>
+</div>
+
+<script>
+(() => {
+  'use strict';
+
+  /* ==========================================================================
+     1. CONSTANTS & TILE DEFINITIONS
+     Classic Lode Runner grid: 28 columns x 16 rows
+     ========================================================================== */
+  const COLS = 28;
+  const ROWS = 16;
+  const TILE_SIZE = 20; // Internal pixel-art resolution (28*20 = 560, 16*20 = 320)
+  const CANVAS_W = COLS * TILE_SIZE;
+  const CANVAS_H = ROWS * TILE_SIZE;
+
+  // Tile codes used in level maps
+  const T_EMPTY  = 0; // ' '
+  const T_BRICK  = 1; // '#' diggable brick
+  const T_SOLID  = 2; // '@' solid concrete/steel
+  const T_LADDER = 3; // 'H' climbable ladder
+  const T_BAR    = 4; // '-' horizontal bar (monkey bar)
+  const T_ESCAPE = 5; // 'S' hidden escape ladder (revealed when all gold collected)
+  const T_FALSE  = 6; // 'F' false brick (visual brick, player & guards fall through)
+
+  // Gameplay timings (seconds)
+  const HOLE_REGEN_TIME = 5.0;     // Brick regeneration time
+  const TRAP_HOLD_TIME  = 2.6;     // How long a guard stays stuck in a hole before climbing out
+  const PLAYER_SPEED    = 4.7;     // Tiles per second
+  const GUARD_SPEED     = 2.55;    // Tiles per second
+  const FALL_SPEED      = 6.0;     // Falling speed (tiles/sec)
+
+  /* ==========================================================================
+     2. THREE HANDCRAFTED, SOLVABLE LEVELS (28 x 16)
+     Legend:
+       ' ' = Empty
+       '#' = Brick (diggable)
+       '@' = Solid Concrete
+       'H' = Ladder
+       '-' = Bar
+       'S' = Escape Ladder (revealed after collecting all gold)
+       '$' = Gold Chest
+       'P' = Player Start
+       'G' = Guard Start
+     ========================================================================== */
+  const RAW_LEVELS = [
+    // LEVEL 1: Classic Introduction (inspired by classic Lode Runner Stage 1)
+    [
+      "                  S         ",
+      "    $             S         ",
+      "#######H#######   S         ",
+      "       H----------S   $     ",
+      "       H    ##H   ######H###",
+      "       H    ##H         H   ",
+      "     G H    ##H     G   H   ",
+      "##H#####    ########H####   ",
+      "  H                 H       ",
+      "  H    $            H    $  ",
+      "#########H#######   #####H##",
+      "         H               H  ",
+      "     $   H    P   G      H  ",
+      "#####H####H###############  ",
+      "     H    H              $  ",
+      "@@@@@@@@@@@@@@@@@@@@@@@@@@@@"
+    ],
+    // LEVEL 2: The Foundry (Bars, pits, and vertical chases)
+    [
+      "        S          S        ",
+      "   $    S    $     S    $   ",
+      "####H###S####H#####S###H####",
+      "    H        H         H    ",
+      "    H--------H---------H    ",
+      "  G H   ##   H   ##    H G  ",
+      "#####   ##H#####H##    #####",
+      "          H  $  H           ",
+      "   $      H#####H      $    ",
+      "###H###   H     H   ###H####",
+      "   H      H  P  H      H    ",
+      "   H------H#####H------H    ",
+      "   H    G H     H G    H    ",
+      "###H#######     #######H####",
+      "   $                   $    ",
+      "@@@@@@@@@@@@@@@@@@@@@@@@@@@@"
+    ],
+    // LEVEL 3: Twin Vaults (Strategic digging & guard trapping)
+    [
+      "   S                    S   ",
+      "   S    $          $    S   ",
+      "####H#######----#######H####",
+      "    H      H    H      H    ",
+      "  G H  $   H    H   $  H G  ",
+      "######H#####    #####H######",
+      "      H              H      ",
+      "  ----H----  ##  ----H----  ",
+      "      H    G ## G    H      ",
+      "####  H####  ##  ####H  ####",
+      "   H  H   $  ##  $   H  H   ",
+      "   H  #####H####H#####  H   ",
+      "   H       H P  H       H   ",
+      "###H#######H####H#######H###",
+      "   $                    $   ",
+      "@@@@@@@@@@@@@@@@@@@@@@@@@@@@"
+    ]
+  ];
+
+  /* ==========================================================================
+     3. RETRO WEB AUDIO API SYNTHESIZER
+     ========================================================================== */
+  const AudioFX = (() => {
+    let ctx = null;
+    let muted = false;
+
+    function ensure() {
+      if (muted) return null;
+      if (!ctx) {
+        const AC = window.AudioContext || window.webkitAudioContext;
+        if (AC) ctx = new AC();
+      }
+      if (ctx && ctx.state === 'suspended') {
+        ctx.resume().catch(() => {});
+      }
+      return ctx;
+    }
+
+    function beep(freqStart, freqEnd, duration, type = 'square', gainVal = 0.09, delay = 0) {
+      const c = ensure();
+      if (!c) return;
+      const now = c.currentTime + delay;
+      const osc = c.createOscillator();
+      const gain = c.createGain();
+      osc.type = type;
+      osc.frequency.setValueAtTime(freqStart, now);
+      if (freqEnd !== freqStart) {
+        osc.frequency.exponentialRampToValueAtTime(Math.max(40, freqEnd), now + duration);
+      }
+      gain.gain.setValueAtTime(gainVal, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + duration);
+      osc.connect(gain);
+      gain.connect(c.destination);
+      osc.start(now);
+      osc.stop(now + duration + 0.02);
+    }
+
+    return {
+      isMuted: () => muted,
+      toggleMute: () => { muted = !muted; return muted; },
+      unlock: () => { ensure(); },
+      dig: () => {
+        beep(360, 110, 0.14, 'sawtooth', 0.09);
+        beep(180, 70, 0.14, 'square', 0.05, 0.04);
+      },
+      gold: () => {
+        beep(587.33, 587.33, 0.07, 'square', 0.08, 0);
+        beep(880, 880, 0.09, 'square', 0.09, 0.06);
+        beep(1174.66, 1174.66, 0.12, 'square', 0.08, 0.12);
+      },
+      trap: () => {
+        beep(320, 180, 0.09, 'triangle', 0.11, 0);
+        beep(220, 120, 0.12, 'square', 0.07, 0.07);
+      },
+      crush: () => {
+        beep(140, 55, 0.18, 'sawtooth', 0.1, 0);
+      },
+      reveal: () => {
+        const notes = [523.25, 659.25, 783.99, 1046.5];
+        notes.forEach((n, i) => beep(n, n, 0.11, 'square', 0.08, i * 0.08));
+      },
+      levelClear: () => {
+        const melody = [523.25, 659.25, 783.99, 659.25, 1046.5];
+        const times  = [0, 0.1, 0.2, 0.3, 0.42];
+        melody.forEach((n, i) => beep(n, n, i === 4 ? 0.32 : 0.09, 'square', 0.1, times[i]));
+      },
+      die: () => {
+        beep(440, 260, 0.14, 'sawtooth', 0.1, 0);
+        beep(260, 130, 0.18, 'sawtooth', 0.1, 0.13);
+        beep(130, 55, 0.28, 'sawtooth', 0.1, 0.29);
+      }
+    };
+  })();
+
+  /* ==========================================================================
+     4. GAME STATE
+     ========================================================================== */
+  const canvas = document.getElementById('game');
+  const ctx = canvas.getContext('2d');
+  canvas.width = CANVAS_W;
+  canvas.height = CANVAS_H;
+
+  const hudScore = document.getElementById('hud-score');
+  const hudLevel = document.getElementById('hud-level');
+  const hudLives = document.getElementById('hud-lives');
+  const hudGold  = document.getElementById('hud-gold');
+  const btnRestart = document.getElementById('btn-restart');
+  const btnMute    = document.getElementById('btn-mute');
+
+  const overlay = document.getElementById('overlay');
+  const ovTitle = document.getElementById('ov-title');
+  const ovSub   = document.getElementById('ov-sub');
+  const ovKeys  = document.getElementById('ov-keys');
+  const ovBtn   = document.getElementById('ov-btn');
+
+  let state = 'title'; // 'title' | 'playing' | 'levelclear' | 'gameover' | 'victory'
+  let levelIdx = 0;
+  let score = 0;
+  let lives = 5;
+
+  let grid = [];          // 2D array [row][col] of base tile types
+  let escapeCoords = [];  // [{x,y}]
+  let escapeRevealed = false;
+  let goldItems = [];     // [{x, y, collected, carrier}]
+  let holes = [];         // [{x, y, timer, maxTimer}]
+  let particles = [];     // tiny pixel sparks
+
+  let player = null;
+  let guards = [];
+  let animTime = 0;
+  let stateTimer = 0;
+
+  // Input flags
+  const input = {
+    left: false,
+    right: false,
+    up: false,
+    down: false,
+    digLeft: false,
+    digRight: false
+  };
+  let digLeftLatch = false;
+  let digRightLatch = false;
+
+  /* ==========================================================================
+     5. LEVEL LOADING & RESET
+     ========================================================================== */
+  function loadLevel(idx) {
+    levelIdx = idx;
+    const raw = RAW_LEVELS[idx];
+    grid = [];
+    escapeCoords = [];
+    escapeRevealed = false;
+    goldItems = [];
+    holes = [];
+    particles = [];
+    guards = [];
+
+    let pStart = { x: 1, y: 12 };
+
+    for (let y = 0; y < ROWS; y++) {
+      const rowStr = raw[y] || '';
+      const row = [];
+      for (let x = 0; x < COLS; x++) {
+        const ch = rowStr[x] || ' ';
+        let t = T_EMPTY;
+        if (ch === '#') t = T_BRICK;
+        else if (ch === '@') t = T_SOLID;
+        else if (ch === 'H') t = T_LADDER;
+        else if (ch === '-') t = T_BAR;
+        else if (ch === 'S') {
+          t = T_EMPTY;
+          escapeCoords.push({ x, y });
+        } else if (ch === 'F') {
+          t = T_FALSE;
+        } else if (ch === '$') {
+          goldItems.push({ x, y, collected: false, carrier: null });
+        } else if (ch === 'P') {
+          pStart = { x, y };
+        } else if (ch === 'G') {
+          guards.push(createGuard(x, y));
+        }
+        row.push(t);
+      }
+      grid.push(row);
+    }
+
+    player = {
+      x: pStart.x,
+      y: pStart.y,
+      facing: 1,      // 1 right, -1 left
+      action: 'idle', // 'idle'|'run'|'climb'|'bar'|'fall'|'dig'
+      digTimer: 0,
+      digDir: 0,
+      alive: true,
+      anim: 0
+    };
+
+    updateHUD();
+  }
+
+  function createGuard(x, y) {
+    return {
+      x, y,
+      spawnX: x,
+      spawnY: y,
+      facing: -1,
+      action: 'idle',
+      trapped: false,
+      trapTimer: 0,
+      climbOutTargetY: 0,
+      climbingOut: false,
+      carryingGold: null,
+      anim: Math.random() * 10,
+      respawnTimer: 0
+    };
+  }
+
+  function updateHUD() {
+    hudScore.textContent = String(score).padStart(6, '0');
+    hudLevel.textContent = `${levelIdx + 1}/${RAW_LEVELS.length}`;
+    hudLives.textContent = lives;
+    const remaining = goldItems.filter(g => !g.collected).length;
+    hudGold.textContent = escapeRevealed ? 'EXIT!' : remaining;
+  }
+
+  /* ==========================================================================
+     6. TILE & COLLISION HELPERS
+     ========================================================================== */
+  function inBounds(tx, ty) {
+    return tx >= 0 && tx < COLS && ty >= 0 && ty < ROWS;
+  }
+
+  function findHole(tx, ty) {
+    return holes.find(h => h.x === tx && h.y === ty);
+  }
+
+  function getTile(tx, ty) {
+    if (!inBounds(tx, ty)) return T_SOLID;
+    const base = grid[ty][tx];
+    if (base === T_BRICK && findHole(tx, ty)) return T_EMPTY;
+    return base;
+  }
+
+  function isSolidForMove(tx, ty) {
+    const t = getTile(tx, ty);
+    return t === T_BRICK || t === T_SOLID;
+  }
+
+  function isLadderAt(tx, ty) {
+    const t = getTile(tx, ty);
+    return t === T_LADDER || t === T_ESCAPE;
+  }
+
+  function isBarAt(tx, ty) {
+    return getTile(tx, ty) === T_BAR;
+  }
+
+  // Can stand on top of a trapped guard's head
+  function hasTrappedGuardAt(tx, ty) {
+    return guards.some(g => g.trapped && g.respawnTimer <= 0 && Math.round(g.x) === tx && Math.round(g.y) === ty);
+  }
+
+  function hasSupportBelow(tx, ty, isPlayer = false) {
+    if (ty + 1 >= ROWS) return true;
+    const below = getTile(tx, ty + 1);
+    if (below === T_BRICK || below === T_SOLID || below === T_LADDER || below === T_ESCAPE) {
+      return true;
+    }
+    if (isPlayer && hasTrappedGuardAt(tx, ty + 1)) {
+      return true;
+    }
+    return false;
+  }
+
+  function spawnSparks(tx, ty, color, count = 8) {
+    const cx = (tx + 0.5) * TILE_SIZE;
+    const cy = (ty + 0.5) * TILE_SIZE;
+    for (let i = 0; i < count; i++) {
+      const ang = Math.random() * Math.PI * 2;
+      const spd = 25 + Math.random() * 60;
+      particles.push({
+        x: cx,
+        y: cy,
+        vx: Math.cos(ang) * spd,
+        vy: Math.sin(ang) * spd - 20,
+        life: 0.25 + Math.random() * 0.25,
+        color
+      });
+    }
+  }
+
+  /* ==========================================================================
+     7. DIGGING MECHANIC
+     ========================================================================== */
+  function tryDig(dir) {
+    if (!player.alive || player.digTimer > 0) return;
+    const tx = Math.round(player.x) + dir;
+    const ty = Math.round(player.y) + 1;
+    if (!inBounds(tx, ty)) return;
+    if (grid[ty][tx] !== T_BRICK || findHole(tx, ty)) return;
+    // Tile directly above the brick must be empty/non-solid
+    const above = getTile(tx, ty - 1);
+    if (above === T_BRICK || above === T_SOLID || above === T_LADDER || above === T_ESCAPE) return;
+
+    holes.push({ x: tx, y: ty, timer: HOLE_REGEN_TIME, maxTimer: HOLE_REGEN_TIME });
+    player.facing = dir;
+    player.digDir = dir;
+    player.digTimer = 0.22;
+    player.x = Math.round(player.x);
+    AudioFX.dig();
+    spawnSparks(tx, ty, '#ff884d', 10);
+  }
+
+  /* ==========================================================================
+     8. UPDATE LOOP: PLAYER, GUARDS, HOLES, GOLD
+     ========================================================================== */
+  function updatePlaying(dt) {
+    animTime += dt;
+
+    // Update particles
+    for (let i = particles.length - 1; i >= 0; i--) {
+      const p = particles[i];
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+      p.vy += 120 * dt;
+      p.life -= dt;
+      if (p.life <= 0) particles.splice(i, 1);
+    }
+
+    // Update holes (regeneration)
+    for (let i = holes.length - 1; i >= 0; i--) {
+      const h = holes[i];
+      h.timer -= dt;
+      if (h.timer <= 0) {
+        holes.splice(i, 1);
+        // Check if player is crushed inside
+        if (player.alive && Math.round(player.x) === h.x && Math.round(player.y) === h.y) {
+          killPlayer();
+          return;
+        }
+        // Check if any guard is crushed inside
+        for (const g of guards) {
+          if (g.respawnTimer <= 0 && Math.round(g.x) === h.x && Math.round(g.y) === h.y) {
+            AudioFX.crush();
+            score += 75;
+            spawnSparks(h.x, h.y, '#ff5555', 10);
+            if (g.carryingGold) {
+              g.carryingGold.carrier = null;
+              g.carryingGold.x = h.x;
+              g.carryingGold.y = Math.max(0, h.y - 1);
+              g.carryingGold = null;
+            }
+            g.trapped = false;
+            g.climbingOut = false;
+            g.respawnTimer = 1.4;
+          }
+        }
+      }
+    }
+
+    updatePlayer(dt);
+    updateGuards(dt);
+    updateHUD();
+  }
+
+  function updatePlayer(dt) {
+    if (!player.alive) return;
+
+    // Handle dig input (one-shot latch so holding doesn't double-dig unintentionally)
+    if (input.digLeft && !digLeftLatch) {
+      digLeftLatch = true;
+      tryDig(-1);
+    } else if (!input.digLeft) {
+      digLeftLatch = false;
+    }
+
+    if (input.digRight && !digRightLatch) {
+      digRightLatch = true;
+      tryDig(1);
+    } else if (!input.digRight) {
+      digRightLatch = false;
+    }
+
+    if (player.digTimer > 0) {
+      player.digTimer -= dt;
+      player.action = 'dig';
+      return;
+    }
+
+    const cx = Math.round(player.x);
+    const cy = Math.round(player.y);
+    const onLadder = isLadderAt(cx, cy);
+    const onBar = isBarAt(cx, cy) && Math.abs(player.y - cy) < 0.25;
+    const supported = hasSupportBelow(cx, cy, true);
+
+    // Falling check
+    const falling = !onLadder && !onBar && !supported;
+    if (falling) {
+      player.x += (cx - player.x) * Math.min(1, dt * 18);
+      player.y += FALL_SPEED * dt;
+      player.action = 'fall';
+      if (player.y > ROWS - 1) player.y = ROWS - 1;
+    } else {
+      // Horizontal movement
+      let moved = false;
+      if (input.left) {
+        player.facing = -1;
+        const nextX = player.x - PLAYER_SPEED * dt;
+        const checkX = Math.floor(nextX + 0.15);
+        if (!isSolidForMove(checkX, cy)) {
+          player.x = nextX;
+          moved = true;
+        } else {
+          player.x = Math.ceil(player.x - 0.15);
+        }
+      } else if (input.right) {
+        player.facing = 1;
+        const nextX = player.x + PLAYER_SPEED * dt;
+        const checkX = Math.floor(nextX + 0.85);
+        if (!isSolidForMove(checkX, cy)) {
+          player.x = nextX;
+          moved = true;
+        } else {
+          player.x = Math.floor(player.x + 0.15);
+        }
+      }
+
+      // Vertical movement (ladders or dropping off bar)
+      if (input.up && onLadder) {
+        const nextY = player.y - PLAYER_SPEED * dt;
+        const checkY = Math.floor(nextY + 0.1);
+        if (nextY < -0.2 && escapeRevealed) {
+          // Escaped off top of screen!
+          completeLevel();
+          return;
+        }
+        if (checkY >= 0 && !isSolidForMove(cx, checkY)) {
+          player.x += (cx - player.x) * Math.min(1, dt * 16);
+          player.y = nextY;
+          player.action = 'climb';
+          moved = true;
+        }
+      } else if (input.down) {
+        const belowLadder = isLadderAt(cx, cy + 1);
+        if (onLadder && !isSolidForMove(cx, Math.floor(player.y + 0.95))) {
+          player.x += (cx - player.x) * Math.min(1, dt * 16);
+          player.y += PLAYER_SPEED * dt;
+          player.action = 'climb';
+          moved = true;
+        } else if (belowLadder && Math.abs(player.y - cy) < 0.25) {
+          player.x += (cx - player.x) * Math.min(1, dt * 16);
+          player.y += PLAYER_SPEED * dt;
+          player.action = 'climb';
+          moved = true;
+        } else if (onBar && !isSolidForMove(cx, cy + 1)) {
+          player.y += 0.32;
+          player.action = 'fall';
+          moved = true;
+        }
+      }
+
+      // Clamp to grid
+      player.x = Math.max(0, Math.min(COLS - 1, player.x));
+      if (!escapeRevealed || !onLadder) {
+        player.y = Math.max(0, Math.min(ROWS - 1, player.y));
+      }
+
+      if (onBar) player.action = moved ? 'bar' : 'bar';
+      else if (onLadder && !supported) player.action = 'climb';
+      else player.action = moved ? (player.action === 'climb' ? 'climb' : 'run') : 'idle';
+
+      // Soft snap to floor if close
+      if (supported && !onLadder && !onBar && Math.abs(player.y - cy) < 0.22) {
+        player.y = cy;
+      }
+    }
+
+    if (player.action === 'run' || player.action === 'climb' || player.action === 'bar') {
+      player.anim += dt * 10;
+    }
+
+    // Collect gold
+    const px = Math.round(player.x);
+    const py = Math.round(player.y);
+    for (const g of goldItems) {
+      if (!g.collected && !g.carrier && g.x === px && g.y === py) {
+        g.collected = true;
+        score += 250;
+        AudioFX.gold();
+        spawnSparks(g.x, g.y, '#ffd54a', 10);
+        checkEscapeReveal();
+      }
+    }
+
+    // Reach top row on an escape ladder
+    if (escapeRevealed && py === 0 && isLadderAt(px, 0) && input.up) {
+      completeLevel();
+    }
+  }
+
+  function checkEscapeReveal() {
+    if (escapeRevealed) return;
+    if (goldItems.every(g => g.collected)) {
+      escapeRevealed = true;
+      for (const c of escapeCoords) {
+        grid[c.y][c.x] = T_ESCAPE;
+        spawnSparks(c.x, c.y, '#5ce1e6', 4);
+      }
+      AudioFX.reveal();
+    }
+  }
+
+  function updateGuards(dt) {
+    for (const g of guards) {
+      // Respawning after being crushed
+      if (g.respawnTimer > 0) {
+        g.respawnTimer -= dt;
+        if (g.respawnTimer <= 0) {
+          g.x = g.spawnX;
+          g.y = 1;
+          // Ensure spawn point isn't solid
+          if (isSolidForMove(Math.round(g.x), Math.round(g.y))) {
+            g.y = 0;
+          }
+          g.action = 'fall';
+        }
+        continue;
+      }
+
+      const gx = Math.round(g.x);
+      const gy = Math.round(g.y);
+
+      // Guard trapped inside a dug hole
+      if (g.trapped) {
+        g.trapTimer -= dt;
+        g.x += (gx - g.x) * Math.min(1, dt * 14);
+        g.y += (gy - g.y) * Math.min(1, dt * 14);
+        g.action = 'trapped';
+
+        if (g.trapTimer <= 0) {
+          // Begin climbing out of the hole
+          g.trapped = false;
+          g.climbingOut = true;
+          g.climbOutTargetY = Math.max(0, gy - 1);
+        }
+        continue;
+      }
+
+      // Guard climbing out of a hole
+      if (g.climbingOut) {
+        g.y -= GUARD_SPEED * 1.15 * dt;
+        g.action = 'climb';
+        g.anim += dt * 8;
+        if (g.y <= g.climbOutTargetY) {
+          g.y = g.climbOutTargetY;
+          g.climbingOut = false;
+          // Nudge sideways toward player so it doesn't fall right back in
+          const dir = player.x >= g.x ? 1 : -1;
+          if (!isSolidForMove(gx + dir, Math.round(g.y))) {
+            g.x += dir * 0.55;
+            g.facing = dir;
+          }
+        }
+        checkGuardHitsPlayer(g);
+        continue;
+      }
+
+      const onLadder = isLadderAt(gx, gy);
+      const onBar = isBarAt(gx, gy) && Math.abs(g.y - gy) < 0.25;
+      const supported = hasSupportBelow(gx, gy, false);
+
+      // Falling check
+      if (!onLadder && !onBar && !supported) {
+        g.x += (gx - g.x) * Math.min(1, dt * 14);
+        g.y += FALL_SPEED * 0.8 * dt;
+        g.action = 'fall';
+
+        // Check if fell into a dug hole
+        const ny = Math.round(g.y);
+        if (findHole(gx, ny)) {
+          g.x = gx;
+          g.y = ny;
+          g.trapped = true;
+          g.trapTimer = TRAP_HOLD_TIME;
+          score += 75;
+          AudioFX.trap();
+          // Drop carried gold above the hole
+          if (g.carryingGold) {
+            g.carryingGold.carrier = null;
+            g.carryingGold.x = gx;
+            g.carryingGold.y = Math.max(0, ny - 1);
+            g.carryingGold = null;
+          }
+        }
+        checkGuardHitsPlayer(g);
+        continue;
+      }
+
+      // Simple smart chase AI
+      let moveX = 0;
+      let moveY = 0;
+      const dx = player.x - g.x;
+      const dy = player.y - g.y;
+
+      if (Math.abs(dy) > 0.6) {
+        if (dy < 0 && onLadder && !isSolidForMove(gx, gy - 1)) {
+          moveY = -1;
+        } else if (dy > 0 && (isLadderAt(gx, gy + 1) || (onBar && !isSolidForMove(gx, gy + 1)))) {
+          moveY = 1;
+        }
+      }
+
+      if (moveY === 0) {
+        // Horizontal chase toward player
+        const dir = dx >= 0 ? 1 : -1;
+        if (!isSolidForMove(gx + dir, gy)) {
+          moveX = dir;
+        } else if (!isSolidForMove(gx - dir, gy)) {
+          moveX = -dir;
+        }
+        // If on ladder and aligned horizontally with player, exit
+        if (moveX === 0 && onLadder) {
+          if (dy < 0 && !isSolidForMove(gx, gy - 1)) moveY = -1;
+          else if (dy > 0 && !isSolidForMove(gx, gy + 1)) moveY = 1;
+        }
+      }
+
+      if (moveX !== 0) {
+        g.facing = moveX;
+        g.x += moveX * GUARD_SPEED * dt;
+        g.x = Math.max(0, Math.min(COLS - 1, g.x));
+        g.action = onBar ? 'bar' : 'run';
+        g.anim += dt * 7;
+      } else if (moveY !== 0) {
+        g.x += (gx - g.x) * Math.min(1, dt * 12);
+        g.y += moveY * GUARD_SPEED * dt;
+        g.y = Math.max(0, Math.min(ROWS - 1, g.y));
+        g.action = 'climb';
+        g.anim += dt * 7;
+      }
+
+      // Snap cleanly to hole if walking across it
+      if (findHole(Math.round(g.x), Math.round(g.y))) {
+        g.x = Math.round(g.x);
+        g.y = Math.round(g.y);
+        g.trapped = true;
+        g.trapTimer = TRAP_HOLD_TIME;
+        AudioFX.trap();
+        if (g.carryingGold) {
+          g.carryingGold.carrier = null;
+          g.carryingGold.x = g.x;
+          g.carryingGold.y = Math.max(0, g.y - 1);
+          g.carryingGold = null;
+        }
+        continue;
+      }
+
+      // Guard picks up uncollected gold
+      if (!g.carryingGold) {
+        for (const item of goldItems) {
+          if (!item.collected && !item.carrier && item.x === Math.round(g.x) && item.y === Math.round(g.y)) {
+            item.carrier = g;
+            g.carryingGold = item;
+            break;
+          }
+        }
+      } else {
+        g.carryingGold.x = Math.round(g.x);
+        g.carryingGold.y = Math.round(g.y);
+      }
+
+      checkGuardHitsPlayer(g);
+    }
+  }
+
+  function checkGuardHitsPlayer(g) {
+    if (!player.alive || g.trapped || g.respawnTimer > 0) return;
+    if (Math.abs(player.x - g.x) < 0.6 && Math.abs(player.y - g.y) < 0.6) {
+      killPlayer();
+    }
+  }
+
+  function killPlayer() {
+    if (!player.alive) return;
+    player.alive = false;
+    AudioFX.die();
+    spawnSparks(player.x, player.y, '#5ce1e6', 18);
+    lives--;
+    updateHUD();
+
+    if (lives <= 0) {
+      state = 'gameover';
+      showOverlay('GAME OVER', `Final Score: ${score}`, 'Press button or Enter to play again', 'RETRY GAME');
+    } else {
+      setTimeout(() => {
+        if (state === 'playing') loadLevel(levelIdx);
+      }, 950);
+    }
+  }
+
+  function completeLevel() {
+    score += 1500;
+    AudioFX.levelClear();
+    updateHUD();
+
+    if (levelIdx + 1 >= RAW_LEVELS.length) {
+      state = 'victory';
+      showOverlay('VICTORY!', `You cleared all 3 MSX levels! Score: ${score}`, 'Classic Lode Runner mastery!', 'PLAY AGAIN');
+    } else {
+      state = 'levelclear';
+      stateTimer = 1.6;
+      showOverlay(`STAGE ${levelIdx + 1} CLEAR!`, '+1500 BONUS POINTS', 'Loading next floor...', 'NEXT LEVEL');
+    }
+  }
+
+  /* ==========================================================================
+     9. PROCEDURAL MSX PIXEL-ART RENDERING
+     ========================================================================== */
+  function render() {
+    // Classic deep MSX black/navy backdrop
+    ctx.fillStyle = '#040614';
+    ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
+
+    // Subtle background grid line feel
+    ctx.strokeStyle = 'rgba(28, 40, 88, 0.16)';
+    ctx.lineWidth = 1;
+    for (let x = 0; x <= COLS; x++) {
+      ctx.beginPath();
+      ctx.moveTo(x * TILE_SIZE, 0);
+      ctx.lineTo(x * TILE_SIZE, CANVAS_H);
+      ctx.stroke();
+    }
+
+    // Draw tiles
+    for (let y = 0; y < ROWS; y++) {
+      for (let x = 0; x < COLS; x++) {
+        const px = x * TILE_SIZE;
+        const py = y * TILE_SIZE;
+        const t = grid[y][x];
+        const hole = (t === T_BRICK) ? findHole(x, y) : null;
+
+        if (hole) {
+          drawHole(px, py, hole);
+        } else if (t === T_BRICK || t === T_FALSE) {
+          drawBrick(px, py);
+        } else if (t === T_SOLID) {
+          drawSolid(px, py);
+        } else if (t === T_LADDER) {
+          drawLadder(px, py, '#d8e6ff', '#7cb9e8');
+        } else if (t === T_ESCAPE) {
+          const pulse = Math.sin(animTime * 8) > 0 ? '#5ce1e6' : '#ffffff';
+          drawLadder(px, py, pulse, '#3aa3c7');
+        } else if (t === T_BAR) {
+          drawBar(px, py);
+        }
+      }
+    }
+
+    // Draw gold chests
+    for (const g of goldItems) {
+      if (!g.collected && !g.carrier) {
+        drawGold(g.x * TILE_SIZE, g.y * TILE_SIZE);
+      }
+    }
+
+    // Draw guards
+    for (const g of guards) {
+      if (g.respawnTimer <= 0) {
+        drawCharacter(g.x * TILE_SIZE, g.y * TILE_SIZE, '#ff3b30', '#ff9f43', g.facing, g.action, g.anim, g.carryingGold !== null);
+      }
+    }
+
+    // Draw player
+    if (player && player.alive) {
+      drawCharacter(player.x * TILE_SIZE, player.y * TILE_SIZE, '#ffffff', '#5ce1e6', player.facing, player.action, player.anim, false);
+      if (player.digTimer > 0) {
+        drawDigBeam(player.x, player.y, player.digDir);
+      }
+    }
+
+    // Draw sparks
+    for (const p of particles) {
+      ctx.fillStyle = p.color;
+      ctx.fillRect(Math.round(p.x - 1), Math.round(p.y - 1), 3, 3);
+    }
+  }
+
+  function drawBrick(px, py) {
+    // Classic reddish-orange MSX brick
+    ctx.fillStyle = '#c84221';
+    ctx.fillRect(px, py, TILE_SIZE, TILE_SIZE);
+    // Top highlight
+    ctx.fillStyle = '#e86a42';
+    ctx.fillRect(px, py, TILE_SIZE, 2);
+    ctx.fillRect(px, py + 10, TILE_SIZE, 1);
+    // Mortar lines
+    ctx.fillStyle = '#140808';
+    ctx.fillRect(px, py + 9, TILE_SIZE, 2);
+    ctx.fillRect(px, py + 18, TILE_SIZE, 2);
+    ctx.fillRect(px + 9, py, 2, 9);
+    ctx.fillRect(px + 4, py + 11, 2, 7);
+    ctx.fillRect(px + 15, py + 11, 2, 7);
+  }
+
+  function drawHole(px, py, hole) {
+    const pct = 1 - (hole.timer / hole.maxTimer);
+    if (pct > 0.72) {
+      // Regenerating brick blink
+      if (Math.floor(animTime * 14) % 2 === 0) {
+        ctx.fillStyle = 'rgba(200, 66, 33, 0.45)';
+        ctx.fillRect(px, py + TILE_SIZE * (1 - pct), TILE_SIZE, TILE_SIZE * pct);
+      }
+    }
+    ctx.strokeStyle = 'rgba(232, 106, 66, 0.25)';
+    ctx.strokeRect(px + 1, py + 1, TILE_SIZE - 2, TILE_SIZE - 2);
+  }
+
+  function drawSolid(px, py) {
+    ctx.fillStyle = '#4e5d78';
+    ctx.fillRect(px, py, TILE_SIZE, TILE_SIZE);
+    ctx.fillStyle = '#7e90b3';
+    ctx.fillRect(px, py, TILE_SIZE, 2);
+    ctx.fillRect(px, py, 2, TILE_SIZE);
+    ctx.fillStyle = '#252e42';
+    ctx.fillRect(px, py + TILE_SIZE - 2, TILE_SIZE, 2);
+    ctx.fillRect(px + TILE_SIZE - 2, py, 2, TILE_SIZE);
+    // Inner rivet detail
+    ctx.fillStyle = '#334059';
+    ctx.fillRect(px + 5, py + 5, TILE_SIZE - 10, TILE_SIZE - 10);
+  }
+
+  function drawLadder(px, py, mainColor, shadeColor) {
+    ctx.fillStyle = mainColor;
+    ctx.fillRect(px + 3, py, 2, TILE_SIZE);
+    ctx.fillRect(px + TILE_SIZE - 5, py, 2, TILE_SIZE);
+    ctx.fillStyle = shadeColor;
+    for (let r = 3; r < TILE_SIZE; r += 5) {
+      ctx.fillRect(px + 3, py + r, TILE_SIZE - 6, 2);
+    }
+  }
+
+  function drawBar(px, py) {
+    ctx.fillStyle = '#ffd54a';
+    ctx.fillRect(px, py + 3, TILE_SIZE, 3);
+    ctx.fillStyle = '#fff5c2';
+    ctx.fillRect(px, py + 3, TILE_SIZE, 1);
+  }
+
+  function drawGold(px, py) {
+    const bob = Math.sin(animTime * 6 + px) > 0.4 ? -1 : 0;
+    const gx = px + 3;
+    const gy = py + 6 + bob;
+    // Chest body
+    ctx.fillStyle = '#d48d00';
+    ctx.fillRect(gx, gy, 14, 11);
+    ctx.fillStyle = '#ffd54a';
+    ctx.fillRect(gx + 1, gy + 1, 12, 8);
+    // Gleam
+    ctx.fillStyle = '#ffffff';
+    if (Math.floor(animTime * 5 + px * 0.2) % 3 === 0) {
+      ctx.fillRect(gx + 3, gy + 2, 3, 2);
+    }
+    ctx.fillStyle = '#704400';
+    ctx.fillRect(gx + 6, gy + 4, 2, 3);
+  }
+
+  function drawDigBeam(tx, ty, dir) {
+    const sx = (tx + 0.5 + dir * 0.4) * TILE_SIZE;
+    const sy = (ty + 0.65) * TILE_SIZE;
+    const ex = (tx + 0.5 + dir * 1.0) * TILE_SIZE;
+    const ey = (ty + 1.35) * TILE_SIZE;
+    ctx.strokeStyle = '#ffdf6b';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(sx, sy);
+    ctx.lineTo(ex, ey);
+    ctx.stroke();
+  }
+
+  function drawCharacter(px, py, bodyColor, accentColor, facing, action, anim, carryingGold) {
+    const cx = Math.round(px);
+    const cy = Math.round(py);
+    const step = Math.floor(anim) % 2;
+
+    // Head
+    ctx.fillStyle = accentColor;
+    ctx.fillRect(cx + 7, cy + 2, 6, 5);
+    // Torso
+    ctx.fillStyle = bodyColor;
+    ctx.fillRect(cx + 6, cy + 7, 8, 6);
+
+    // Legs / Arms animated by action
+    if (action === 'climb') {
+      ctx.fillRect(cx + 5, cy + (step ? 6 : 8), 2, 4);
+      ctx.fillRect(cx + 13, cy + (step ? 8 : 6), 2, 4);
+      ctx.fillRect(cx + 6, cy + 13, 3, step ? 5 : 4);
+      ctx.fillRect(cx + 11, cy + 13, 3, step ? 4 : 5);
+    } else if (action === 'bar') {
+      ctx.fillRect(cx + 5, cy + 3, 2, 5);
+      ctx.fillRect(cx + 13, cy + 3, 2, 5);
+      ctx.fillRect(cx + 6, cy + 13, 3, step ? 5 : 4);
+      ctx.fillRect(cx + 11, cy + 13, 3, step ? 4 : 5);
+    } else if (action === 'run') {
+      if (step) {
+        ctx.fillRect(cx + 4, cy + 13, 4, 5);
+        ctx.fillRect(cx + 12, cy + 13, 4, 5);
+      } else {
+        ctx.fillRect(cx + 7, cy + 13, 3, 6);
+        ctx.fillRect(cx + 10, cy + 13, 3, 5);
+      }
+      ctx.fillRect(cx + (facing > 0 ? 13 : 5), cy + 8, 2, 4);
+    } else {
+      ctx.fillRect(cx + 6, cy + 13, 3, 6);
+      ctx.fillRect(cx + 11, cy + 13, 3, 6);
+    }
+
+    // Carried gold glint on top of guard's head
+    if (carryingGold) {
+      ctx.fillStyle = '#ffd54a';
+      ctx.fillRect(cx + 7, cy - 3, 6, 4);
+    }
+  }
+
+  /* ==========================================================================
+     10. OVERLAY & FLOW CONTROL
+     ========================================================================== */
+  function showOverlay(title, sub, keysText, btnText) {
+    ovTitle.textContent = title;
+    ovSub.textContent = sub;
+    ovKeys.textContent = keysText;
+    ovBtn.textContent = btnText;
+    overlay.classList.remove('hidden');
+  }
+
+  function hideOverlay() {
+    overlay.classList.add('hidden');
+  }
+
+  function startNewGame() {
+    AudioFX.unlock();
+    score = 0;
+    lives = 5;
+    loadLevel(0);
+    state = 'playing';
+    hideOverlay();
+  }
+
+  function restartCurrentLevel() {
+    if (state === 'title' || state === 'gameover' || state === 'victory') {
+      startNewGame();
+      return;
+    }
+    AudioFX.unlock();
+    loadLevel(levelIdx);
+    state = 'playing';
+    hideOverlay();
+  }
+
+  ovBtn.addEventListener('click', () => {
+    AudioFX.unlock();
+    if (state === 'levelclear') {
+      loadLevel(levelIdx + 1);
+      state = 'playing';
+      hideOverlay();
+    } else {
+      startNewGame();
+    }
+  });
+
+  btnRestart.addEventListener('click', restartCurrentLevel);
+  btnMute.addEventListener('click', () => {
+    const m = AudioFX.toggleMute();
+    btnMute.textContent = m ? 'SFX: OFF' : 'SFX: ON';
+  });
+
+  /* ==========================================================================
+     11. KEYBOARD & TOUCH INPUT
+     ========================================================================== */
+  const KEY_MAP = {
+    ArrowLeft:  'left',  KeyA: 'left',
+    ArrowRight: 'right', KeyD: 'right',
+    ArrowUp:    'up',    KeyW: 'up',
+    ArrowDown:  'down',  KeyS: 'down',
+    KeyZ: 'digLeft', KeyQ: 'digLeft',
+    KeyX: 'digRight', KeyE: 'digRight'
+  };
+
+  window.addEventListener('keydown', (e) => {
+    if (KEY_MAP[e.code]) {
+      e.preventDefault();
+      AudioFX.unlock();
+      input[KEY_MAP[e.code]] = true;
+    } else if (e.code === 'KeyR') {
+      restartCurrentLevel();
+    } else if (e.code === 'KeyM') {
+      const m = AudioFX.toggleMute();
+      btnMute.textContent = m ? 'SFX: OFF' : 'SFX: ON';
+    } else if (e.code === 'Enter' && state !== 'playing') {
+      ovBtn.click();
+    }
+  });
+
+  window.addEventListener('keyup', (e) => {
+    if (KEY_MAP[e.code]) {
+      input[KEY_MAP[e.code]] = false;
+    }
+  });
+
+  // Touch & Mouse button binding for on-screen D-pad & Dig buttons
+  document.querySelectorAll('.ctrl-btn[data-key]').forEach((btn) => {
+    const k = btn.getAttribute('data-key');
+    const press = (e) => {
+      e.preventDefault();
+      AudioFX.unlock();
+      input[k] = true;
+      btn.classList.add('active');
+    };
+    const release = (e) => {
+      e.preventDefault();
+      input[k] = false;
+      btn.classList.remove('active');
+    };
+    btn.addEventListener('pointerdown', press);
+    btn.addEventListener('pointerup', release);
+    btn.addEventListener('pointercancel', release);
+    btn.addEventListener('pointerleave', release);
+  });
+
+  /* ==========================================================================
+     12. RESPONSIVE CANVAS SIZING
+     ========================================================================== */
+  function fitCanvas() {
+    const wrap = document.getElementById('stage-wrap');
+    const availW = wrap.clientWidth;
+    const availH = wrap.clientHeight;
+    const aspect = CANVAS_W / CANVAS_H;
+
+    let drawW = availW;
+    let drawH = drawW / aspect;
+    if (drawH > availH) {
+      drawH = availH;
+      drawW = drawH * aspect;
+    }
+    canvas.style.width = `${Math.floor(drawW)}px`;
+    canvas.style.height = `${Math.floor(drawH)}px`;
+  }
+
+  window.addEventListener('resize', fitCanvas);
+
+  /* ==========================================================================
+     13. MAIN ANIMATION LOOP
+     ========================================================================== */
+  let lastTime = 0;
+
+  function loop(ts) {
+    if (!lastTime) lastTime = ts;
+    const dt = Math.min(0.05, (ts - lastTime) / 1000);
+    lastTime = ts;
+
+    if (state === 'playing') {
+      updatePlaying(dt);
+    } else if (state === 'levelclear') {
+      stateTimer -= dt;
+      animTime += dt;
+      if (stateTimer <= 0 && levelIdx + 1 < RAW_LEVELS.length) {
+        loadLevel(levelIdx + 1);
+        state = 'playing';
+        hideOverlay();
+      }
+    } else {
+      animTime += dt;
+    }
+
+    render();
+    requestAnimationFrame(loop);
+  }
+
+  // Initialize Level 1 behind title overlay and start loop
+  window.addEventListener('load', () => {
+    loadLevel(0);
+    fitCanvas();
+    requestAnimationFrame(loop);
+  });
+})();
+</script>
+</body>
+</html>

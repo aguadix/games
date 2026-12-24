@@ -1,0 +1,1608 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Hill Climb Racing</title>
+  <style>
+    /* =====================================================================
+       RESET & FULL-VIEWPORT LAYOUT
+       ===================================================================== */
+    * {
+      box-sizing: border-box;
+      user-select: none;
+      -webkit-user-select: none;
+      -webkit-touch-callout: none;
+      touch-action: none;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #1b2838;
+      font-family: 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+    }
+
+    #gameCanvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+    }
+
+    /* =====================================================================
+       HUD OVERLAYS
+       ===================================================================== */
+    .hud-top {
+      position: fixed;
+      top: 12px;
+      left: 12px;
+      right: 12px;
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      pointer-events: none;
+      z-index: 10;
+    }
+
+    .hud-group {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .hud-row {
+      display: flex;
+      gap: 10px;
+      align-items: center;
+      flex-wrap: wrap;
+    }
+
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      background: rgba(18, 24, 38, 0.72);
+      border: 2px solid rgba(255, 255, 255, 0.25);
+      border-radius: 999px;
+      padding: 6px 14px;
+      color: #fff;
+      font-weight: 800;
+      font-size: 16px;
+      letter-spacing: 0.5px;
+      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3);
+      backdrop-filter: blur(4px);
+    }
+
+    .pill-sm {
+      font-size: 13px;
+      padding: 4px 12px;
+      color: #ffd54f;
+    }
+
+    .fuel-container {
+      width: 170px;
+      height: 24px;
+      background: rgba(18, 24, 38, 0.8);
+      border: 2px solid rgba(255, 255, 255, 0.35);
+      border-radius: 999px;
+      overflow: hidden;
+      position: relative;
+      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.35);
+    }
+
+    .fuel-fill {
+      height: 100%;
+      width: 100%;
+      background: linear-gradient(90deg, #ff3b30 0%, #ffcc00 45%, #34c759 100%);
+      transition: width 0.08s linear;
+    }
+
+    .fuel-label {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 11px;
+      font-weight: 900;
+      letter-spacing: 1px;
+      color: #fff;
+      text-shadow: 0 1px 3px rgba(0,0,0,0.9);
+    }
+
+    .fuel-low {
+      animation: pulseRed 0.45s infinite alternate;
+    }
+
+    @keyframes pulseRed {
+      from { border-color: rgba(255, 59, 48, 0.9); box-shadow: 0 0 12px rgba(255, 59, 48, 0.8); }
+      to   { border-color: rgba(255, 255, 255, 0.4); box-shadow: 0 4px 12px rgba(0, 0, 0, 0.35); }
+    }
+
+    .icon-btn {
+      pointer-events: auto;
+      cursor: pointer;
+      width: 42px;
+      height: 42px;
+      border-radius: 50%;
+      border: 2px solid rgba(255,255,255,0.35);
+      background: rgba(18, 24, 38, 0.72);
+      color: #fff;
+      font-size: 18px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      box-shadow: 0 4px 12px rgba(0,0,0,0.3);
+      transition: transform 0.1s, background 0.15s;
+    }
+
+    .icon-btn:active {
+      transform: scale(0.92);
+    }
+
+    /* =====================================================================
+       ON-SCREEN PEDALS (MOBILE + DESKTOP CLICKABLE)
+       ===================================================================== */
+    .pedals {
+      position: fixed;
+      bottom: 18px;
+      left: 18px;
+      right: 18px;
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-end;
+      pointer-events: none;
+      z-index: 12;
+    }
+
+    .pedal {
+      pointer-events: auto;
+      width: 92px;
+      height: 128px;
+      border-radius: 16px;
+      border: 4px solid #222;
+      background: linear-gradient(180deg, #5c6670 0%, #2b3036 60%, #1c2024 100%);
+      box-shadow:
+        inset 0 4px 0 rgba(255,255,255,0.22),
+        0 8px 0 #111,
+        0 14px 24px rgba(0,0,0,0.45);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: space-between;
+      padding: 12px 8px;
+      cursor: pointer;
+      transition: transform 0.06s ease, box-shadow 0.06s ease, filter 0.06s ease;
+    }
+
+    .pedal-gas {
+      background: linear-gradient(180deg, #3bbf5f 0%, #1d7a36 65%, #125223 100%);
+      border-color: #0e3d1a;
+    }
+
+    .pedal-brake {
+      background: linear-gradient(180deg, #e04f46 0%, #9c251e 65%, #6b1712 100%);
+      border-color: #4a0d0a;
+    }
+
+    .pedal-grip {
+      width: 72%;
+      height: 7px;
+      border-radius: 4px;
+      background: rgba(0, 0, 0, 0.35);
+      box-shadow: inset 0 1px 0 rgba(255,255,255,0.2);
+    }
+
+    .pedal-label {
+      color: #fff;
+      font-weight: 900;
+      font-size: 13px;
+      letter-spacing: 1px;
+      text-shadow: 0 2px 3px rgba(0,0,0,0.7);
+    }
+
+    .pedal.active {
+      transform: translateY(6px) scale(0.97);
+      box-shadow:
+        inset 0 2px 0 rgba(255,255,255,0.18),
+        0 2px 0 #111,
+        0 5px 10px rgba(0,0,0,0.45);
+      filter: brightness(1.15);
+    }
+
+    /* =====================================================================
+       CENTER SPEEDOMETER / RPM DIAL
+       ===================================================================== */
+    .dial-wrap {
+      position: fixed;
+      bottom: 14px;
+      left: 50%;
+      transform: translateX(-50%);
+      pointer-events: none;
+      z-index: 10;
+    }
+
+    /* =====================================================================
+       START / GAME OVER OVERLAY
+       ===================================================================== */
+    .overlay {
+      position: fixed;
+      inset: 0;
+      background: rgba(12, 20, 34, 0.62);
+      backdrop-filter: blur(5px);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      z-index: 30;
+      padding: 16px;
+    }
+
+    .overlay.hidden {
+      display: none;
+    }
+
+    .card {
+      width: 100%;
+      max-width: 420px;
+      background: linear-gradient(180deg, #fff9e6 0%, #ffe8a3 100%);
+      border: 5px solid #3e2723;
+      border-radius: 26px;
+      padding: 26px 24px;
+      text-align: center;
+      box-shadow: 0 18px 40px rgba(0, 0, 0, 0.45), inset 0 4px 0 rgba(255,255,255,0.7);
+      color: #3e2723;
+    }
+
+    .title {
+      margin: 0 0 6px;
+      font-size: 34px;
+      font-weight: 900;
+      letter-spacing: 1px;
+      color: #d84315;
+      text-transform: uppercase;
+      text-shadow: 0 3px 0 #3e2723;
+      line-height: 1.05;
+    }
+
+    .subtitle {
+      margin: 0 0 18px;
+      font-size: 14px;
+      font-weight: 700;
+      color: #6d4c41;
+    }
+
+    .stats-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 10px;
+      margin-bottom: 18px;
+    }
+
+    .stat-box {
+      background: rgba(255, 255, 255, 0.72);
+      border: 2px solid #8d6e63;
+      border-radius: 14px;
+      padding: 10px 6px;
+    }
+
+    .stat-val {
+      font-size: 20px;
+      font-weight: 900;
+      color: #bf360c;
+    }
+
+    .stat-lbl {
+      font-size: 11px;
+      font-weight: 800;
+      text-transform: uppercase;
+      color: #5d4037;
+    }
+
+    .controls-hint {
+      font-size: 12px;
+      font-weight: 700;
+      color: #5d4037;
+      margin-bottom: 18px;
+      background: rgba(0, 0, 0, 0.06);
+      border-radius: 12px;
+      padding: 8px 12px;
+      line-height: 1.5;
+    }
+
+    .play-btn {
+      cursor: pointer;
+      display: inline-block;
+      width: 100%;
+      padding: 14px 20px;
+      font-size: 22px;
+      font-weight: 900;
+      letter-spacing: 1px;
+      text-transform: uppercase;
+      color: #fff;
+      background: linear-gradient(180deg, #43d166 0%, #1d8a39 100%);
+      border: 4px solid #0e4a1d;
+      border-radius: 16px;
+      box-shadow: 0 6px 0 #0e4a1d, 0 10px 20px rgba(0,0,0,0.28);
+      transition: transform 0.08s, box-shadow 0.08s;
+    }
+
+    .play-btn:active {
+      transform: translateY(4px);
+      box-shadow: 0 2px 0 #0e4a1d;
+    }
+
+    @media (max-width: 600px) {
+      .pedal {
+        width: 78px;
+        height: 108px;
+      }
+      .fuel-container {
+        width: 130px;
+      }
+      .dial-wrap {
+        transform: translateX(-50%) scale(0.78);
+        transform-origin: bottom center;
+        bottom: 6px;
+      }
+      .pill {
+        font-size: 14px;
+        padding: 5px 10px;
+      }
+    }
+  </style>
+</head>
+<body>
+
+  <!-- Main full-screen game canvas -->
+  <canvas id="gameCanvas"></canvas>
+
+  <!-- Top HUD -->
+  <div class="hud-top">
+    <div class="hud-group">
+      <div class="hud-row">
+        <div class="fuel-container" id="fuelBox">
+          <div class="fuel-fill" id="fuelFill"></div>
+          <div class="fuel-label">⛽ FUEL</div>
+        </div>
+        <div class="pill" title="Coins">
+          <span>🪙</span><span id="coinText">0</span>
+        </div>
+      </div>
+      <div class="hud-row">
+        <div class="pill pill-sm" title="Distance">
+          📏 <span id="distText">0 m</span>
+        </div>
+        <div class="pill pill-sm" title="Best Distance">
+          🏆 <span id="bestText">0 m</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="hud-row">
+      <button class="icon-btn" id="muteBtn" title="Toggle Sound">🔊</button>
+      <button class="icon-btn" id="restartBtn" title="Restart">↻</button>
+    </div>
+  </div>
+
+  <!-- Center Speedometer / RPM Dial -->
+  <div class="dial-wrap">
+    <canvas id="dialCanvas" width="150" height="90"></canvas>
+  </div>
+
+  <!-- Touch & Click Pedals -->
+  <div class="pedals">
+    <div class="pedal pedal-brake" id="btnBrake" aria-label="Brake / Reverse">
+      <div class="pedal-grip"></div>
+      <div class="pedal-grip"></div>
+      <div class="pedal-grip"></div>
+      <div class="pedal-label">BRAKE</div>
+    </div>
+    <div class="pedal pedal-gas" id="btnGas" aria-label="Gas">
+      <div class="pedal-grip"></div>
+      <div class="pedal-grip"></div>
+      <div class="pedal-grip"></div>
+      <div class="pedal-label">GAS</div>
+    </div>
+  </div>
+
+  <!-- Start / Game Over Overlay -->
+  <div class="overlay" id="overlay">
+    <div class="card">
+      <h1 class="title" id="overlayTitle">Hill Climb</h1>
+      <p class="subtitle" id="overlaySub">Conquer the hills, stick the landings, don't run out of fuel!</p>
+
+      <div class="stats-grid" id="statsGrid" style="display:none;">
+        <div class="stat-box">
+          <div class="stat-val" id="endDist">0m</div>
+          <div class="stat-lbl">Distance</div>
+        </div>
+        <div class="stat-box">
+          <div class="stat-val" id="endBest">0m</div>
+          <div class="stat-lbl">Best</div>
+        </div>
+        <div class="stat-box">
+          <div class="stat-val" id="endCoins">0</div>
+          <div class="stat-lbl">Coins</div>
+        </div>
+      </div>
+
+      <div class="controls-hint">
+        <strong>Gas:</strong> Right Arrow / D / Right Pedal &nbsp;•&nbsp;
+        <strong>Brake:</strong> Left Arrow / A / Left Pedal<br />
+        Hold pedals in mid-air to pitch &amp; pull off flips!
+      </div>
+
+      <button class="play-btn" id="startBtn">Play</button>
+    </div>
+  </div>
+
+  <script>
+    (() => {
+      'use strict';
+
+      /* ===================================================================
+         1. DOM & CANVAS SETUP
+         =================================================================== */
+      const canvas = document.getElementById('gameCanvas');
+      const ctx = canvas.getContext('2d');
+      const dialCanvas = document.getElementById('dialCanvas');
+      const dCtx = dialCanvas.getContext('2d');
+
+      const fuelBox = document.getElementById('fuelBox');
+      const fuelFill = document.getElementById('fuelFill');
+      const coinText = document.getElementById('coinText');
+      const distText = document.getElementById('distText');
+      const bestText = document.getElementById('bestText');
+      const muteBtn = document.getElementById('muteBtn');
+      const restartBtn = document.getElementById('restartBtn');
+      const btnBrake = document.getElementById('btnBrake');
+      const btnGas = document.getElementById('btnGas');
+
+      const overlay = document.getElementById('overlay');
+      const overlayTitle = document.getElementById('overlayTitle');
+      const overlaySub = document.getElementById('overlaySub');
+      const statsGrid = document.getElementById('statsGrid');
+      const endDist = document.getElementById('endDist');
+      const endBest = document.getElementById('endBest');
+      const endCoins = document.getElementById('endCoins');
+      const startBtn = document.getElementById('startBtn');
+
+      let vw = 0, vh = 0, dpr = 1;
+      function resize() {
+        dpr = Math.min(window.devicePixelRatio || 1, 2);
+        vw = window.innerWidth;
+        vh = window.innerHeight;
+        canvas.width = Math.floor(vw * dpr);
+        canvas.height = Math.floor(vh * dpr);
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      }
+      window.addEventListener('resize', resize);
+      resize();
+
+      /* ===================================================================
+         2. WEB AUDIO API SYNTHESIZED SOUND ENGINE
+         =================================================================== */
+      const AudioSys = {
+        ctx: null,
+        muted: false,
+        engineOsc: null,
+        engineSub: null,
+        engineGain: null,
+        engineFilter: null,
+
+        init() {
+          if (this.ctx) {
+            if (this.ctx.state === 'suspended') this.ctx.resume();
+            return;
+          }
+          try {
+            const AC = window.AudioContext || window.webkitAudioContext;
+            this.ctx = new AC();
+
+            // Continuous engine synth
+            this.engineOsc = this.ctx.createOscillator();
+            this.engineSub = this.ctx.createOscillator();
+            this.engineFilter = this.ctx.createBiquadFilter();
+            this.engineGain = this.ctx.createGain();
+
+            this.engineOsc.type = 'sawtooth';
+            this.engineSub.type = 'triangle';
+            this.engineOsc.frequency.value = 55;
+            this.engineSub.frequency.value = 27.5;
+
+            this.engineFilter.type = 'lowpass';
+            this.engineFilter.frequency.value = 260;
+
+            this.engineGain.gain.value = 0.0;
+
+            this.engineOsc.connect(this.engineFilter);
+            this.engineSub.connect(this.engineFilter);
+            this.engineFilter.connect(this.engineGain);
+            this.engineGain.connect(this.ctx.destination);
+
+            this.engineOsc.start();
+            this.engineSub.start();
+          } catch (e) {
+            // Audio unavailable
+          }
+        },
+
+        updateEngine(rpmRatio, active) {
+          if (!this.ctx || !this.engineGain) return;
+          const now = this.ctx.currentTime;
+          if (this.muted || !active) {
+            this.engineGain.gain.setTargetAtTime(0, now, 0.08);
+            return;
+          }
+          const freq = 48 + rpmRatio * 125;
+          this.engineOsc.frequency.setTargetAtTime(freq, now, 0.04);
+          this.engineSub.frequency.setTargetAtTime(freq * 0.5, now, 0.04);
+          this.engineFilter.frequency.setTargetAtTime(220 + rpmRatio * 550, now, 0.06);
+          this.engineGain.gain.setTargetAtTime(0.035 + rpmRatio * 0.045, now, 0.05);
+        },
+
+        playCoin() {
+          if (this.muted || !this.ctx) return;
+          const now = this.ctx.currentTime;
+          const osc = this.ctx.createOscillator();
+          const gain = this.ctx.createGain();
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(987, now);
+          osc.frequency.setValueAtTime(1318, now + 0.065);
+          gain.gain.setValueAtTime(0.11, now);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
+          osc.connect(gain);
+          gain.connect(this.ctx.destination);
+          osc.start(now);
+          osc.stop(now + 0.23);
+        },
+
+        playFuel() {
+          if (this.muted || !this.ctx) return;
+          const now = this.ctx.currentTime;
+          [440, 554, 659, 880].forEach((f, i) => {
+            const osc = this.ctx.createOscillator();
+            const gain = this.ctx.createGain();
+            osc.type = 'triangle';
+            osc.frequency.setValueAtTime(f, now + i * 0.055);
+            gain.gain.setValueAtTime(0.1, now + i * 0.055);
+            gain.gain.exponentialRampToValueAtTime(0.001, now + i * 0.055 + 0.16);
+            osc.connect(gain);
+            gain.connect(this.ctx.destination);
+            osc.start(now + i * 0.055);
+            osc.stop(now + i * 0.055 + 0.18);
+          });
+        },
+
+        playBonus() {
+          if (this.muted || !this.ctx) return;
+          const now = this.ctx.currentTime;
+          [523.25, 659.25, 783.99, 1046.5].forEach((f, i) => {
+            const osc = this.ctx.createOscillator();
+            const gain = this.ctx.createGain();
+            osc.type = 'sine';
+            osc.frequency.setValueAtTime(f, now + i * 0.05);
+            gain.gain.setValueAtTime(0.09, now + i * 0.05);
+            gain.gain.exponentialRampToValueAtTime(0.001, now + i * 0.05 + 0.22);
+            osc.connect(gain);
+            gain.connect(this.ctx.destination);
+            osc.start(now + i * 0.05);
+            osc.stop(now + i * 0.05 + 0.24);
+          });
+        },
+
+        playCrash() {
+          if (this.muted || !this.ctx) return;
+          const now = this.ctx.currentTime;
+          const bufferSize = this.ctx.sampleRate * 0.35;
+          const buffer = this.ctx.createBuffer(1, bufferSize, this.ctx.sampleRate);
+          const data = buffer.getChannelData(0);
+          for (let i = 0; i < bufferSize; i++) {
+            data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (bufferSize * 0.28));
+          }
+          const noise = this.ctx.createBufferSource();
+          noise.buffer = buffer;
+
+          const filter = this.ctx.createBiquadFilter();
+          filter.type = 'lowpass';
+          filter.frequency.setValueAtTime(600, now);
+          filter.frequency.exponentialRampToValueAtTime(90, now + 0.32);
+
+          const gain = this.ctx.createGain();
+          gain.gain.setValueAtTime(0.32, now);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.35);
+
+          noise.connect(filter);
+          filter.connect(gain);
+          gain.connect(this.ctx.destination);
+          noise.start(now);
+        }
+      };
+
+      muteBtn.addEventListener('click', () => {
+        AudioSys.muted = !AudioSys.muted;
+        muteBtn.textContent = AudioSys.muted ? '🔇' : '🔊';
+      });
+
+      /* ===================================================================
+         3. INPUT HANDLING (KEYBOARD + TOUCH/MOUSE PEDALS)
+         =================================================================== */
+      const input = { gas: false, brake: false };
+
+      function updatePedalUI() {
+        btnGas.classList.toggle('active', input.gas);
+        btnBrake.classList.toggle('active', input.brake);
+      }
+
+      window.addEventListener('keydown', (e) => {
+        if (e.code === 'ArrowRight' || e.code === 'KeyD') {
+          input.gas = true;
+          updatePedalUI();
+        }
+        if (e.code === 'ArrowLeft' || e.code === 'KeyA') {
+          input.brake = true;
+          updatePedalUI();
+        }
+        if (e.code === 'Space' || e.code === 'Enter') {
+          if (state !== 'playing') {
+            startGame();
+          }
+        }
+      });
+
+      window.addEventListener('keyup', (e) => {
+        if (e.code === 'ArrowRight' || e.code === 'KeyD') {
+          input.gas = false;
+          updatePedalUI();
+        }
+        if (e.code === 'ArrowLeft' || e.code === 'KeyA') {
+          input.brake = false;
+          updatePedalUI();
+        }
+      });
+
+      function bindPedal(el, key) {
+        const down = (e) => {
+          e.preventDefault();
+          AudioSys.init();
+          input[key] = true;
+          updatePedalUI();
+        };
+        const up = (e) => {
+          e.preventDefault();
+          input[key] = false;
+          updatePedalUI();
+        };
+        el.addEventListener('pointerdown', down);
+        el.addEventListener('pointerup', up);
+        el.addEventListener('pointerleave', up);
+        el.addEventListener('pointercancel', up);
+      }
+      bindPedal(btnGas, 'gas');
+      bindPedal(btnBrake, 'brake');
+
+      /* ===================================================================
+         4. PROCEDURAL TERRAIN & PICKUPS
+         =================================================================== */
+      const BASE_GROUND_Y = 380;
+      const PIXELS_PER_METER = 18;
+      let terrainSeed = 1.234;
+
+      function getTerrainY(x) {
+        // Gentle flat start zone so the vehicle spawns cleanly
+        const startBlend = Math.max(0, Math.min(1, (x - 160) / 500));
+        const distMeters = Math.max(0, x / PIXELS_PER_METER);
+        // Gradually increases steepness and bumpiness with distance
+        const difficulty = Math.min(1.6, 0.38 + distMeters / 360);
+
+        const s = terrainSeed;
+        const h1 = Math.sin(x * 0.0028 + s) * 95 * difficulty;
+        const h2 = Math.sin(x * 0.0067 + s * 2.1) * 46 * difficulty;
+        const h3 = Math.sin(x * 0.015 + s * 3.7) * 18 * Math.min(1.3, difficulty);
+        const h4 = Math.sin(x * 0.031 + s * 5.2) * 5 * Math.min(1.2, difficulty);
+
+        // Overall gentle downward/upward macro slope
+        const macro = Math.sin(x * 0.00075) * 110;
+
+        // Hard wall behind spawn
+        const backWall = x < -80 ? Math.pow((-80 - x) / 38, 1.8) * 14 : 0;
+
+        return BASE_GROUND_Y + (h1 + h2 + h3 + h4 + macro) * startBlend - backWall;
+      }
+
+      function getTerrainSlope(x) {
+        const dx = 4;
+        return (getTerrainY(x + dx) - getTerrainY(x - dx)) / (dx * 2);
+      }
+
+      let coins = [];
+      let fuels = [];
+      let spawnedUpToX = 0;
+      let nextFuelX = 1150;
+
+      function spawnAhead(targetX) {
+        while (spawnedUpToX < targetX) {
+          spawnedUpToX += 260 + Math.random() * 140;
+          const baseX = spawnedUpToX;
+
+          // Coin cluster following terrain curve
+          const count = 4 + Math.floor(Math.random() * 4);
+          const spacing = 42;
+          const val = Math.random() < 0.15 ? 25 : 5;
+          for (let i = 0; i < count; i++) {
+            const cx = baseX + i * spacing;
+            const cy = getTerrainY(cx) - 42;
+            coins.push({
+              x: cx,
+              y: cy,
+              r: 14,
+              value: val,
+              collected: false,
+              phase: Math.random() * Math.PI * 2
+            });
+          }
+
+          // Fuel canister at predictable intervals so gameplay stays exciting
+          if (baseX >= nextFuelX) {
+            const fx = baseX + 120;
+            fuels.push({
+              x: fx,
+              y: getTerrainY(fx) - 28,
+              w: 30,
+              h: 36,
+              collected: false
+            });
+            nextFuelX = fx + 1250 + Math.random() * 350;
+          }
+        }
+      }
+
+      /* ===================================================================
+         5. PARTICLES & POPUPS
+         =================================================================== */
+      let particles = [];
+      let popups = [];
+
+      function addPopup(text, x, y, color = '#ffe066', scale = 1) {
+        popups.push({ text, x, y, vy: -52, life: 1.3, maxLife: 1.3, color, scale });
+      }
+
+      function addDust(x, y, vx, vy, color = '#9c7852', count = 1) {
+        for (let i = 0; i < count; i++) {
+          particles.push({
+            x: x + (Math.random() - 0.5) * 10,
+            y: y + (Math.random() - 0.5) * 6,
+            vx: vx + (Math.random() - 0.5) * 70,
+            vy: vy - Math.random() * 60,
+            r: 3 + Math.random() * 5,
+            life: 0.45 + Math.random() * 0.25,
+            maxLife: 0.7,
+            color
+          });
+        }
+      }
+
+      /* ===================================================================
+         6. GAME STATE & VEHICLE PHYSICS
+         =================================================================== */
+      const STORAGE_BEST_KEY = 'hcr_best_dist_m';
+      let bestDist = parseInt(localStorage.getItem(STORAGE_BEST_KEY) || '0', 10) || 0;
+      bestText.textContent = bestDist + ' m';
+
+      let state = 'menu'; // 'menu' | 'playing' | 'gameover'
+      let gameOverReason = '';
+      let scoreCoins = 0;
+      let maxDistMeters = 0;
+      let fuel = 100;
+      let camX = 0, camY = 0;
+      let shakeTime = 0, shakeMag = 0;
+      let rpm = 0;
+      let outOfFuelTimer = 0;
+
+      // Vehicle object (chassis + two spring-suspended wheels)
+      let car = {};
+
+      function resetVehicle() {
+        const startX = 120;
+        const groundY = getTerrainY(startX);
+        car = {
+          x: startX,
+          y: groundY - 58,
+          vx: 0,
+          vy: 0,
+          angle: 0,
+          angVel: 0,
+          wheelBase: 76,
+          wheelRadius: 21,
+          suspRest: 24,
+          suspMax: 34,
+          suspMin: 6,
+          wheelAngle: 0,
+          wheelSpeed: 0,
+          rearCompression: 0,
+          frontCompression: 0,
+          rearGrounded: false,
+          frontGrounded: false,
+          airTime: 0,
+          flipAccum: 0,
+          flipsDone: 0
+        };
+      }
+
+      function startGame() {
+        AudioSys.init();
+        terrainSeed = Math.random() * 100;
+        coins = [];
+        fuels = [];
+        particles = [];
+        popups = [];
+        spawnedUpToX = 240;
+        nextFuelX = 1150;
+        spawnAhead(2600);
+
+        scoreCoins = 0;
+        maxDistMeters = 0;
+        fuel = 100;
+        outOfFuelTimer = 0;
+        shakeTime = 0;
+        gameOverReason = '';
+
+        resetVehicle();
+        camX = car.x;
+        camY = car.y;
+
+        state = 'playing';
+        overlay.classList.add('hidden');
+        updateHUD();
+      }
+
+      function triggerGameOver(reason) {
+        if (state !== 'playing') return;
+        state = 'gameover';
+        gameOverReason = reason;
+        AudioSys.updateEngine(0, false);
+
+        if (reason.includes('HEAD') || reason.includes('NECK')) {
+          AudioSys.playCrash();
+          shakeTime = 0.4;
+          shakeMag = 12;
+        }
+
+        if (maxDistMeters > bestDist) {
+          bestDist = maxDistMeters;
+          localStorage.setItem(STORAGE_BEST_KEY, String(bestDist));
+        }
+
+        overlayTitle.textContent = reason;
+        overlaySub.textContent = reason.includes('FUEL')
+          ? 'Grab the red fuel canisters to keep driving!'
+          : 'Balance your car in mid-air to land on your wheels!';
+        statsGrid.style.display = 'grid';
+        endDist.textContent = maxDistMeters + 'm';
+        endBest.textContent = bestDist + 'm';
+        endCoins.textContent = scoreCoins;
+        startBtn.textContent = 'Drive Again';
+        overlay.classList.remove('hidden');
+        updateHUD();
+      }
+
+      startBtn.addEventListener('click', startGame);
+      restartBtn.addEventListener('click', () => startGame());
+
+      function updateHUD() {
+        fuelFill.style.width = Math.max(0, Math.min(100, fuel)) + '%';
+        fuelBox.classList.toggle('fuel-low', fuel < 25 && state === 'playing');
+        coinText.textContent = scoreCoins;
+        distText.textContent = maxDistMeters + ' m';
+        bestText.textContent = Math.max(bestDist, maxDistMeters) + ' m';
+      }
+
+      /* ===================================================================
+         7. PHYSICS STEP
+         =================================================================== */
+      const GRAVITY = 760;
+      const SUSP_K = 46;
+      const SUSP_DAMP = 7.2;
+
+      function stepPhysics(dt) {
+        // Fuel consumption
+        const throttleActive = (input.gas || input.brake) && fuel > 0;
+        fuel -= (throttleActive ? 4.4 : 2.1) * dt;
+        if (fuel < 0) fuel = 0;
+
+        const hasFuel = fuel > 0;
+        const gas = input.gas && hasFuel;
+        const brake = input.brake && hasFuel;
+
+        // Track RPM smoothly for sound + dial
+        const speedRatio = Math.min(1, Math.abs(car.wheelSpeed) / 1000);
+        const targetRpm = hasFuel ? (gas ? 0.55 + speedRatio * 0.45 : brake ? 0.35 + speedRatio * 0.3 : 0.12 + speedRatio * 0.25) : 0;
+        rpm += (targetRpm - rpm) * Math.min(1, dt * 8);
+        AudioSys.updateEngine(rpm, state === 'playing' && hasFuel);
+
+        const cosA = Math.cos(car.angle);
+        const sinA = Math.sin(car.angle);
+
+        // Local wheel anchor positions on chassis (rear left, front right)
+        const anchors = [
+          { lx: -car.wheelBase * 0.5, ly: 12, name: 'rear' },
+          { lx:  car.wheelBase * 0.5, ly: 12, name: 'front' }
+        ];
+
+        let forceX = 0;
+        let forceY = GRAVITY;
+        let torque = 0;
+        let groundedCount = 0;
+
+        car.rearGrounded = false;
+        car.frontGrounded = false;
+
+        for (const w of anchors) {
+          // Anchor in world coordinates
+          const ax = car.x + w.lx * cosA - w.ly * sinA;
+          const ay = car.y + w.lx * sinA + w.ly * cosA;
+
+          // Wheel center projected down along chassis's local +Y
+          const suspDirX = -sinA;
+          const suspDirY = cosA;
+
+          const wx = ax + suspDirX * car.suspRest;
+          const wy = ay + suspDirY * car.suspRest;
+
+          const groundY = getTerrainY(wx);
+          const wheelBottom = wy + car.wheelRadius;
+          const penetration = wheelBottom - groundY;
+
+          if (penetration > 0) {
+            groundedCount++;
+            if (w.name === 'rear') car.rearGrounded = true;
+            else car.frontGrounded = true;
+
+            const slope = getTerrainSlope(wx);
+            const len = Math.hypot(1, slope);
+            const nx = -slope / len; // terrain upward normal
+            const ny = -1 / len;
+            const tx = 1 / len;    // terrain forward tangent
+            const ty = slope / len;
+
+            // Point velocity at anchor
+            const rvx = ax - car.x;
+            const rvy = ay - car.y;
+            const pvx = car.vx - car.angVel * rvy;
+            const pvy = car.vy + car.angVel * rvx;
+
+            // Spring-damper normal force
+            const vDotN = pvx * nx + pvy * ny;
+            const clampedPen = Math.min(penetration, 38);
+            const springF = Math.max(0, clampedPen * SUSP_K - vDotN * SUSP_DAMP);
+
+            forceX += nx * springF;
+            forceY += ny * springF;
+            torque += (rvx * (ny * springF) - rvy * (nx * springF)) * 0.00055;
+
+            // Store compression for rendering
+            const comp = Math.min(car.suspRest - car.suspMin, clampedPen);
+            if (w.name === 'rear') car.rearCompression = comp;
+            else car.frontCompression = comp;
+
+            // Drive force along terrain tangent
+            const vDotT = pvx * tx + pvy * ty;
+            let drive = 0;
+            if (gas) drive = 540;
+            else if (brake) drive = -380;
+
+            // Apply traction & rolling resistance
+            const traction = drive - vDotT * 1.15;
+            forceX += tx * traction * 0.55;
+            forceY += ty * traction * 0.55;
+
+            // Subtle chassis pitch torque from acceleration/braking
+            if (gas) torque -= 1.65;
+            if (brake) torque += 1.55;
+
+            car.wheelSpeed = vDotT;
+
+            // Kick up dirt particles on high throttle
+            if ((gas || brake) && Math.random() < 0.35) {
+              addDust(wx, groundY, -tx * drive * 0.25, -40, '#8d6e4e', 1);
+            }
+          } else {
+            if (w.name === 'rear') car.rearCompression *= 0.78;
+            else car.frontCompression *= 0.78;
+          }
+        }
+
+        // Mid-air pitch control
+        if (groundedCount === 0) {
+          car.airTime += dt;
+          if (gas) torque -= 5.8;
+          if (brake) torque += 5.8;
+
+          // Track rotations for flip bonuses
+          car.flipAccum += car.angVel * dt;
+          if (Math.abs(car.flipAccum) >= Math.PI * 1.85) {
+            car.flipsDone++;
+            car.flipAccum = 0;
+            const label = car.angVel < 0 ? 'BACKFLIP! +100' : 'FRONTFLIP! +100';
+            scoreCoins += 100;
+            addPopup(label, car.x, car.y - 70, '#72efdd', 1.25);
+            AudioSys.playBonus();
+          }
+        } else {
+          // Landed! Check air-time bonus
+          if (car.airTime > 1.15) {
+            const bonus = Math.round(car.airTime * 35);
+            scoreCoins += bonus;
+            addPopup(`AIR TIME! +${bonus}`, car.x, car.y - 68, '#ffe066', 1.1);
+            AudioSys.playBonus();
+          }
+          car.airTime = 0;
+          car.flipAccum = 0;
+          car.flipsDone = 0;
+        }
+
+        // Integrate linear velocity & position
+        car.vx += forceX * dt;
+        car.vy += forceY * dt;
+        car.vx *= Math.pow(0.985, dt * 60); // aerodynamic drag
+        car.x += car.vx * dt;
+        car.y += car.vy * dt;
+
+        // Integrate angular velocity with damping
+        car.angVel += torque * dt;
+        const angDamp = groundedCount > 0 ? 0.86 : 0.965;
+        car.angVel *= Math.pow(angDamp, dt * 60);
+        car.angle += car.angVel * dt;
+
+        // Wheel visual rotation
+        if (groundedCount > 0) {
+          car.wheelAngle += (car.wheelSpeed * dt) / car.wheelRadius;
+        } else {
+          if (gas) car.wheelSpeed = Math.min(900, car.wheelSpeed + 900 * dt);
+          else if (brake) car.wheelSpeed = Math.max(-500, car.wheelSpeed - 900 * dt);
+          else car.wheelSpeed *= 0.96;
+          car.wheelAngle += (car.wheelSpeed * dt) / car.wheelRadius;
+        }
+
+        // Keep chassis bottom out of deep ground penetration
+        const centerGround = getTerrainY(car.x);
+        if (car.y > centerGround - 20) {
+          car.y = centerGround - 20;
+          if (car.vy > 0) car.vy *= -0.15;
+        }
+
+        // Driver head-hit / flip detection
+        const headX = car.x - 10 * cosA + 38 * sinA;
+        const headY = car.y - 10 * sinA - 38 * cosA;
+        const headGroundY = getTerrainY(headX);
+        if (headY + 13 > headGroundY && Math.cos(car.angle) < 0.25) {
+          triggerGameOver('DRIVER DOWN!');
+          return;
+        }
+
+        // Distance tracking
+        const distM = Math.max(0, Math.floor((car.x - 120) / PIXELS_PER_METER));
+        if (distM > maxDistMeters) maxDistMeters = distM;
+
+        // Out-of-fuel timeout when car stops
+        if (fuel <= 0 && Math.abs(car.vx) < 25) {
+          outOfFuelTimer += dt;
+          if (outOfFuelTimer > 1.8) {
+            triggerGameOver('OUT OF FUEL!');
+            return;
+          }
+        } else {
+          outOfFuelTimer = 0;
+        }
+
+        // Collect coins
+        for (const c of coins) {
+          if (c.collected) continue;
+          const dx = car.x - c.x;
+          const dy = car.y - c.y;
+          if (dx * dx + dy * dy < 52 * 52) {
+            c.collected = true;
+            scoreCoins += c.value;
+            AudioSys.playCoin();
+            addPopup(`+${c.value}`, c.x, c.y - 20, '#ffd43b', 0.9);
+            addDust(c.x, c.y, 0, -30, '#ffd43b', 4);
+          }
+        }
+
+        // Collect fuel
+        for (const f of fuels) {
+          if (f.collected) continue;
+          const dx = car.x - f.x;
+          const dy = car.y - f.y;
+          if (dx * dx + dy * dy < 58 * 58) {
+            f.collected = true;
+            fuel = 100;
+            AudioSys.playFuel();
+            addPopup('FUEL FULL!', f.x, f.y - 26, '#ff6b6b', 1.15);
+            addDust(f.x, f.y, 0, -40, '#ff6b6b', 6);
+          }
+        }
+
+        // Spawn terrain objects ahead
+        spawnAhead(car.x + vw + 1200);
+
+        // Smooth camera tracking with slight look-ahead
+        const targetCamX = car.x + Math.max(40, Math.min(180, car.vx * 0.28));
+        const targetCamY = car.y - 20;
+        camX += (targetCamX - camX) * Math.min(1, dt * 7);
+        camY += (targetCamY - camY) * Math.min(1, dt * 5);
+
+        if (shakeTime > 0) shakeTime = Math.max(0, shakeTime - dt);
+
+        updateHUD();
+      }
+
+      /* ===================================================================
+         8. RENDERING (SKY, PARALLAX, TERRAIN, PICKUPS, VEHICLE, DIAL)
+         =================================================================== */
+      function drawSkyAndParallax() {
+        const sky = ctx.createLinearGradient(0, 0, 0, vh);
+        sky.addColorStop(0, '#2ea8ff');
+        sky.addColorStop(0.58, '#87d8ff');
+        sky.addColorStop(1, '#e1f6ff');
+        ctx.fillStyle = sky;
+        ctx.fillRect(0, 0, vw, vh);
+
+        // Sun
+        const sunX = vw * 0.78;
+        const sunY = vh * 0.18;
+        const sunGlow = ctx.createRadialGradient(sunX, sunY, 18, sunX, sunY, 110);
+        sunGlow.addColorStop(0, 'rgba(255, 245, 160, 0.95)');
+        sunGlow.addColorStop(0.4, 'rgba(255, 230, 120, 0.35)');
+        sunGlow.addColorStop(1, 'rgba(255, 230, 120, 0)');
+        ctx.fillStyle = sunGlow;
+        ctx.beginPath();
+        ctx.arc(sunX, sunY, 110, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#fff3a1';
+        ctx.beginPath();
+        ctx.arc(sunX, sunY, 34, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Clouds
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.88)';
+        for (let i = 0; i < 6; i++) {
+          const cx = ((i * 310 - camX * 0.08) % (vw + 340) + (vw + 340)) % (vw + 340) - 140;
+          const cy = 65 + (i % 3) * 48;
+          ctx.beginPath();
+          ctx.arc(cx, cy, 24, 0, Math.PI * 2);
+          ctx.arc(cx + 22, cy - 10, 30, 0, Math.PI * 2);
+          ctx.arc(cx + 48, cy, 22, 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        // Far hills
+        ctx.fillStyle = '#6db69a';
+        ctx.beginPath();
+        ctx.moveTo(0, vh);
+        for (let sx = 0; sx <= vw + 40; sx += 30) {
+          const wx = sx + camX * 0.15;
+          const hy = vh * 0.62 + Math.sin(wx * 0.0022) * 55 + Math.cos(wx * 0.005) * 24;
+          ctx.lineTo(sx, hy);
+        }
+        ctx.lineTo(vw, vh);
+        ctx.closePath();
+        ctx.fill();
+
+        // Mid hills
+        ctx.fillStyle = '#4f9c6f';
+        ctx.beginPath();
+        ctx.moveTo(0, vh);
+        for (let sx = 0; sx <= vw + 40; sx += 24) {
+          const wx = sx + camX * 0.32;
+          const hy = vh * 0.72 + Math.sin(wx * 0.0034 + 1.2) * 46 + Math.sin(wx * 0.008) * 18;
+          ctx.lineTo(sx, hy);
+        }
+        ctx.lineTo(vw, vh);
+        ctx.closePath();
+        ctx.fill();
+      }
+
+      function drawTerrain() {
+        const startX = camX - vw * 0.6;
+        const endX = camX + vw * 0.7;
+        const step = 10;
+
+        // Dirt body
+        const dirtGrad = ctx.createLinearGradient(0, camY - 120, 0, camY + vh);
+        dirtGrad.addColorStop(0, '#8d5524');
+        dirtGrad.addColorStop(0.5, '#6b3d17');
+        dirtGrad.addColorStop(1, '#3d220c');
+
+        ctx.fillStyle = dirtGrad;
+        ctx.beginPath();
+        ctx.moveTo(startX, camY + vh + 400);
+        for (let x = startX; x <= endX; x += step) {
+          ctx.lineTo(x, getTerrainY(x));
+        }
+        ctx.lineTo(endX, camY + vh + 400);
+        ctx.closePath();
+        ctx.fill();
+
+        // Vibrant grass top stripe
+        ctx.strokeStyle = '#38b000';
+        ctx.lineWidth = 18;
+        ctx.lineJoin = 'round';
+        ctx.beginPath();
+        for (let x = startX; x <= endX; x += step) {
+          const y = getTerrainY(x) + 4;
+          if (x === startX) ctx.moveTo(x, y);
+          else ctx.lineTo(x, y);
+        }
+        ctx.stroke();
+
+        // Bright grass highlight line
+        ctx.strokeStyle = '#70e000';
+        ctx.lineWidth = 6;
+        ctx.beginPath();
+        for (let x = startX; x <= endX; x += step) {
+          const y = getTerrainY(x) - 1;
+          if (x === startX) ctx.moveTo(x, y);
+          else ctx.lineTo(x, y);
+        }
+        ctx.stroke();
+      }
+
+      function drawPickups(timeSec) {
+        // Coins
+        for (const c of coins) {
+          if (c.collected) continue;
+          if (c.x < camX - vw * 0.7 || c.x > camX + vw * 0.8) continue;
+
+          const bob = Math.sin(timeSec * 4 + c.phase) * 3;
+          ctx.save();
+          ctx.translate(c.x, c.y + bob);
+
+          ctx.fillStyle = '#f59f00';
+          ctx.beginPath();
+          ctx.arc(0, 0, c.r, 0, Math.PI * 2);
+          ctx.fill();
+
+          ctx.fillStyle = '#ffd43b';
+          ctx.beginPath();
+          ctx.arc(0, 0, c.r - 3, 0, Math.PI * 2);
+          ctx.fill();
+
+          ctx.fillStyle = '#9c5a00';
+          ctx.font = 'bold 12px sans-serif';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(String(c.value), 0, 1);
+
+          ctx.restore();
+        }
+
+        // Fuel canisters
+        for (const f of fuels) {
+          if (f.collected) continue;
+          if (f.x < camX - vw * 0.7 || f.x > camX + vw * 0.8) continue;
+
+          const bob = Math.sin(timeSec * 3.5) * 2.5;
+          ctx.save();
+          ctx.translate(f.x, f.y + bob);
+
+          // Glow
+          ctx.fillStyle = 'rgba(255, 60, 60, 0.25)';
+          ctx.beginPath();
+          ctx.arc(0, 0, 26, 0, Math.PI * 2);
+          ctx.fill();
+
+          // Canister body
+          ctx.fillStyle = '#e03131';
+          ctx.strokeStyle = '#5c0c0c';
+          ctx.lineWidth = 2.5;
+          ctx.beginPath();
+          ctx.roundRect(-14, -15, 28, 30, 5);
+          ctx.fill();
+          ctx.stroke();
+
+          // Cap / nozzle
+          ctx.fillStyle = '#ffd43b';
+          ctx.fillRect(-5, -21, 10, 6);
+
+          // Label
+          ctx.fillStyle = '#fff';
+          ctx.font = '900 10px sans-serif';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText('FUEL', 0, 1);
+
+          ctx.restore();
+        }
+      }
+
+      function drawWheel(x, y, radius, angle) {
+        ctx.save();
+        ctx.translate(x, y);
+        ctx.rotate(angle);
+
+        // Tire
+        ctx.fillStyle = '#212529';
+        ctx.beginPath();
+        ctx.arc(0, 0, radius, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Tread notches
+        ctx.strokeStyle = '#343a40';
+        ctx.lineWidth = 3;
+        for (let i = 0; i < 8; i++) {
+          const a = (i * Math.PI) / 4;
+          ctx.beginPath();
+          ctx.moveTo(Math.cos(a) * (radius - 4), Math.sin(a) * (radius - 4));
+          ctx.lineTo(Math.cos(a) * (radius + 1), Math.sin(a) * (radius + 1));
+          ctx.stroke();
+        }
+
+        // Rim
+        ctx.fillStyle = '#dee2e6';
+        ctx.beginPath();
+        ctx.arc(0, 0, radius * 0.56, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Spokes
+        ctx.strokeStyle = '#495057';
+        ctx.lineWidth = 3;
+        for (let i = 0; i < 3; i++) {
+          const a = (i * Math.PI) / 3;
+          ctx.beginPath();
+          ctx.moveTo(Math.cos(a) * (radius * 0.52), Math.sin(a) * (radius * 0.52));
+          ctx.lineTo(-Math.cos(a) * (radius * 0.52), -Math.sin(a) * (radius * 0.52));
+          ctx.stroke();
+        }
+
+        // Hub cap
+        ctx.fillStyle = '#e03131';
+        ctx.beginPath();
+        ctx.arc(0, 0, 4.5, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.restore();
+      }
+
+      function drawVehicle() {
+        const cosA = Math.cos(car.angle);
+        const sinA = Math.sin(car.angle);
+
+        const rearAnchorX = car.x - car.wheelBase * 0.5 * cosA - 12 * sinA;
+        const rearAnchorY = car.y - car.wheelBase * 0.5 * sinA + 12 * cosA;
+        const frontAnchorX = car.x + car.wheelBase * 0.5 * cosA - 12 * sinA;
+        const frontAnchorY = car.y + car.wheelBase * 0.5 * sinA + 12 * cosA;
+
+        const rearDrop = car.suspRest - car.rearCompression;
+        const frontDrop = car.suspRest - car.frontCompression;
+
+        const rearWX = rearAnchorX - sinA * rearDrop;
+        const rearWY = rearAnchorY + cosA * rearDrop;
+        const frontWX = frontAnchorX - sinA * frontDrop;
+        const frontWY = frontAnchorY + cosA * frontDrop;
+
+        // Suspension struts
+        ctx.strokeStyle = '#495057';
+        ctx.lineWidth = 6;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(rearAnchorX, rearAnchorY);
+        ctx.lineTo(rearWX, rearWY);
+        ctx.moveTo(frontAnchorX, frontAnchorY);
+        ctx.lineTo(frontWX, frontWY);
+        ctx.stroke();
+
+        // Chassis + Driver
+        ctx.save();
+        ctx.translate(car.x, car.y);
+        ctx.rotate(car.angle);
+
+        // Exhaust pipe
+        ctx.fillStyle = '#6c757d';
+        ctx.fillRect(-52, 2, 16, 7);
+
+        // Driver body
+        ctx.fillStyle = '#1971c2';
+        ctx.beginPath();
+        ctx.roundRect(-20, -24, 18, 22, 6);
+        ctx.fill();
+
+        // Driver head
+        ctx.fillStyle = '#ffdfc4';
+        ctx.strokeStyle = '#3e2723';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(-10, -34, 12, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+
+        // Helmet / Cap
+        ctx.fillStyle = '#e03131';
+        ctx.beginPath();
+        ctx.arc(-10, -36, 12.5, Math.PI, Math.PI * 2);
+        ctx.fill();
+        ctx.fillRect(-10, -38, 16, 5); // visor
+
+        // Roll bar
+        ctx.strokeStyle = '#343a40';
+        ctx.lineWidth = 4;
+        ctx.beginPath();
+        ctx.moveTo(-28, -2);
+        ctx.lineTo(-24, -46);
+        ctx.lineTo(14, -46);
+        ctx.lineTo(24, -2);
+        ctx.stroke();
+
+        // Jeep body
+        ctx.fillStyle = '#e03131';
+        ctx.strokeStyle = '#5c0c0c';
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.roundRect(-48, -10, 96, 26, 8);
+        ctx.fill();
+        ctx.stroke();
+
+        // Hood stripe
+        ctx.fillStyle = '#ffd43b';
+        ctx.fillRect(10, -6, 32, 6);
+
+        // Headlight
+        ctx.fillStyle = '#fff3bf';
+        ctx.beginPath();
+        ctx.arc(46, 0, 5, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.restore();
+
+        // Draw wheels on top of struts
+        drawWheel(rearWX, rearWY, car.wheelRadius, car.wheelAngle);
+        drawWheel(frontWX, frontWY, car.wheelRadius, car.wheelAngle);
+      }
+
+      function drawParticlesAndPopups(dt) {
+        for (let i = particles.length - 1; i >= 0; i--) {
+          const p = particles[i];
+          p.life -= dt;
+          if (p.life <= 0) {
+            particles.splice(i, 1);
+            continue;
+          }
+          p.x += p.vx * dt;
+          p.y += p.vy * dt;
+          p.vy += 180 * dt;
+          ctx.globalAlpha = Math.max(0, p.life / p.maxLife);
+          ctx.fillStyle = p.color;
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.globalAlpha = 1;
+
+        for (let i = popups.length - 1; i >= 0; i--) {
+          const pop = popups[i];
+          pop.life -= dt;
+          if (pop.life <= 0) {
+            popups.splice(i, 1);
+            continue;
+          }
+          pop.y += pop.vy * dt;
+          const alpha = Math.min(1, (pop.life / pop.maxLife) * 1.6);
+          ctx.save();
+          ctx.globalAlpha = alpha;
+          ctx.font = `900 ${Math.round(20 * pop.scale)}px 'Segoe UI', sans-serif`;
+          ctx.textAlign = 'center';
+          ctx.lineWidth = 4;
+          ctx.strokeStyle = '#1f130d';
+          ctx.strokeText(pop.text, pop.x, pop.y);
+          ctx.fillStyle = pop.color;
+          ctx.fillText(pop.text, pop.x, pop.y);
+          ctx.restore();
+        }
+      }
+
+      function drawSpeedometer() {
+        const w = dialCanvas.width;
+        const h = dialCanvas.height;
+        dCtx.clearRect(0, 0, w, h);
+
+        const cx = w / 2;
+        const cy = h - 8;
+        const r = 60;
+
+        // Backing
+        dCtx.fillStyle = 'rgba(18, 24, 38, 0.78)';
+        dCtx.strokeStyle = 'rgba(255,255,255,0.3)';
+        dCtx.lineWidth = 3;
+        dCtx.beginPath();
+        dCtx.arc(cx, cy, r + 6, Math.PI, Math.PI * 2);
+        dCtx.closePath();
+        dCtx.fill();
+        dCtx.stroke();
+
+        // RPM arc
+        dCtx.strokeStyle = '#34c759';
+        dCtx.lineWidth = 7;
+        dCtx.beginPath();
+        dCtx.arc(cx, cy, r - 6, Math.PI, Math.PI * 1.65);
+        dCtx.stroke();
+
+        dCtx.strokeStyle = '#ff3b30';
+        dCtx.beginPath();
+        dCtx.arc(cx, cy, r - 6, Math.PI * 1.65, Math.PI * 2);
+        dCtx.stroke();
+
+        // Needle
+        const angle = Math.PI + Math.min(1, Math.max(0, rpm)) * Math.PI;
+        dCtx.strokeStyle = '#fff';
+        dCtx.lineWidth = 3.5;
+        dCtx.lineCap = 'round';
+        dCtx.beginPath();
+        dCtx.moveTo(cx, cy);
+        dCtx.lineTo(cx + Math.cos(angle) * (r - 12), cy + Math.sin(angle) * (r - 12));
+        dCtx.stroke();
+
+        // Center cap
+        dCtx.fillStyle = '#ffd43b';
+        dCtx.beginPath();
+        dCtx.arc(cx, cy, 6, 0, Math.PI * 2);
+        dCtx.fill();
+
+        // Speed text
+        const kmh = Math.round(Math.abs(car.vx || 0) * 0.14);
+        dCtx.fillStyle = '#fff';
+        dCtx.font = '800 12px sans-serif';
+        dCtx.textAlign = 'center';
+        dCtx.fillText(`${kmh} KM/H`, cx, cy - 18);
+      }
+
+      /* ===================================================================
+         9. MAIN LOOP
+         =================================================================== */
+      let lastTime = 0;
+
+      function loop(ts) {
+        const dt = Math.min(0.033, (ts - lastTime) / 1000 || 0.016);
+        lastTime = ts;
+
+        if (state === 'playing') {
+          // Sub-step physics for rock-solid suspension stability
+          const subSteps = 2;
+          for (let s = 0; s < subSteps; s++) {
+            stepPhysics(dt / subSteps);
+            if (state !== 'playing') break;
+          }
+        }
+
+        // Render
+        drawSkyAndParallax();
+
+        ctx.save();
+        const sx = shakeTime > 0 ? (Math.random() - 0.5) * shakeMag : 0;
+        const sy = shakeTime > 0 ? (Math.random() - 0.5) * shakeMag : 0;
+        ctx.translate(vw * 0.34 - camX + sx, vh * 0.58 - camY + sy);
+
+        drawTerrain();
+        drawPickups(ts / 1000);
+        drawVehicle();
+        drawParticlesAndPopups(dt);
+
+        ctx.restore();
+
+        drawSpeedometer();
+
+        requestAnimationFrame(loop);
+      }
+
+      // Initialize preview scene before pressing Play
+      resetVehicle();
+      spawnAhead(2400);
+      camX = car.x + 80;
+      camY = car.y - 20;
+      requestAnimationFrame(loop);
+    })();
+  </script>
+</body>
+</html>
