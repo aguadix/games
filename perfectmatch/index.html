@@ -1,0 +1,441 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>Perfect Matching · Bipartite Graph</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 100%;
+      min-height: 100svh;
+      background: #141923;
+      color: #e6edf3;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      padding: max(12px, env(safe-area-inset-top)) 12px max(18px, env(safe-area-inset-bottom));
+      gap: 10px;
+    }
+    .topbar {
+      width: 100%;
+      max-width: 560px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 0.85rem;
+    }
+    .topbar a { color: #9fb3c8; text-decoration: none; }
+    .hud {
+      font-size: 0.96rem;
+      font-weight: 700;
+      text-align: center;
+      max-width: 560px;
+    }
+    .info {
+      font-size: 0.85rem;
+      color: #9fb3c8;
+      text-align: center;
+      max-width: 560px;
+      min-height: 1.25em;
+    }
+    canvas {
+      background: #1b2838;
+      border-radius: 10px;
+      display: block;
+      width: 100%;
+      max-width: 560px;
+      touch-action: manipulation;
+      -webkit-tap-highlight-color: transparent;
+      cursor: pointer;
+    }
+    .controls {
+      display: flex;
+      gap: 8px;
+      width: 100%;
+      max-width: 560px;
+    }
+    button {
+      flex: 1 1 0;
+      border: none;
+      border-radius: 8px;
+      padding: 12px 10px;
+      font-weight: 700;
+      font-size: 0.92rem;
+      background: #2b3648;
+      color: #ffffff;
+      cursor: pointer;
+      touch-action: manipulation;
+    }
+    button:active { opacity: 0.85; }
+    button:disabled { opacity: 0.45; cursor: not-allowed; }
+  </style>
+</head>
+<body>
+  <div class="topbar">
+    <a href="../index.html">&larr; Games</a>
+    <span>Perfect Matching &middot; K(6,6)</span>
+  </div>
+  <div id="hud" class="hud">Matched: 0 / 6 &middot; Solved: 0</div>
+  <div id="info" class="info">Tap compatibility lines to pair all 6 boys with all 6 girls.</div>
+  <canvas id="board" width="560" height="520"></canvas>
+  <div class="controls">
+    <button id="btnUndo" type="button">Undo</button>
+    <button id="btnClear" type="button">Clear</button>
+    <button id="btnReveal" type="button">Show Match</button>
+    <button id="btnNew" type="button">New Board</button>
+  </div>
+
+  <script>
+    (function () {
+      const N = 6;
+      const SOLVED_KEY = "aguadix_bipartite_match_solved_v1";
+
+      const BOYS = ["👱‍♂️", "👨‍🦰", "👨🏾‍🦳", "👨‍🦱", "👨🏾‍🦱", "👨🏾‍🦰"];
+      const GIRLS = ["👱‍♀️", "👩‍🦰", "👩🏾‍🦳", "👩‍🦱", "👩🏾‍🦱", "👩🏾‍🦰"];
+      
+      const canvas = document.getElementById("board");
+      const ctx = canvas.getContext("2d");
+      const hud = document.getElementById("hud");
+      const info = document.getElementById("info");
+      const btnUndo = document.getElementById("btnUndo");
+      const btnClear = document.getElementById("btnClear");
+      const btnReveal = document.getElementById("btnReveal");
+      const btnNew = document.getElementById("btnNew");
+
+      const LEFT_X = 96;
+      const RIGHT_X = canvas.width - 96;
+      const TOP_Y = 78;
+      const GAP_Y = 76;
+      const NODE_R = 27;
+
+      const leftNodes = BOYS.map((label, i) => ({
+        id: i, label, x: LEFT_X, y: TOP_Y + i * GAP_Y
+      }));
+      const rightNodes = GIRLS.map((label, i) => ({
+        id: i, label, x: RIGHT_X, y: TOP_Y + i * GAP_Y
+      }));
+
+      let edges = [];        // { id, u, v, selected, inSolution }
+      let history = [];      // snapshots of selected edge id arrays for clean Undo
+      let showSolution = false;
+      let solvedCount = loadSolved();
+      let roundScored = false;
+      let solutionCount = 1;
+
+      function loadSolved() {
+        try {
+          const v = Number(localStorage.getItem(SOLVED_KEY) || 0);
+          return Number.isFinite(v) && v > 0 ? Math.floor(v) : 0;
+        } catch (_) { return 0; }
+      }
+
+      function saveSolved(v) {
+        try { localStorage.setItem(SOLVED_KEY, String(v)); } catch (_) {}
+      }
+
+      function shuffle(arr) {
+        const a = [...arr];
+        for (let i = a.length - 1; i > 0; i--) {
+          const j = Math.floor(Math.random() * (i + 1));
+          [a[i], a[j]] = [a[j], a[i]];
+        }
+        return a;
+      }
+
+      // Counts perfect matchings up to `limit` (stops early once count >= limit)
+      function countPerfectMatchings(pairs, limit) {
+        const adj = Array.from({ length: N }, () => []);
+        for (const [u, v] of pairs) adj[u].push(v);
+
+        const usedRight = Array(N).fill(false);
+        let count = 0;
+
+        function dfs(u) {
+          if (count >= limit) return;
+          if (u === N) {
+            count++;
+            return;
+          }
+          for (const v of adj[u]) {
+            if (usedRight[v]) continue;
+            usedRight[v] = true;
+            dfs(u + 1);
+            usedRight[v] = false;
+            if (count >= limit) return;
+          }
+        }
+
+        dfs(0);
+        return count;
+      }
+
+      // Kuhn's algorithm for maximum bipartite matching (returns Set of "u-v" keys)
+      function solveMaximumMatching(edgeList) {
+        const adj = Array.from({ length: N }, () => []);
+        for (const e of edgeList) adj[e.u].push(e.v);
+        const matchR = Array(N).fill(-1);
+
+        function dfs(u, seen) {
+          for (const v of adj[u]) {
+            if (seen[v]) continue;
+            seen[v] = true;
+            if (matchR[v] === -1 || dfs(matchR[v], seen)) {
+              matchR[v] = u;
+              return true;
+            }
+          }
+          return false;
+        }
+
+        for (let u = 0; u < N; u++) {
+          dfs(u, Array(N).fill(false));
+        }
+
+        const sol = new Set();
+        for (let v = 0; v < N; v++) {
+          if (matchR[v] !== -1) sol.add(matchR[v] + "-" + v);
+        }
+        return sol;
+      }
+
+      function generateBoard() {
+        const MAX_TRIES = 2000;
+        let chosenRaw = null;
+        let chosenCount = 0;
+        let bestFallback = null;
+        let bestFallbackCount = Infinity;
+
+        for (let attempt = 0; attempt < MAX_TRIES; attempt++) {
+          // Start with a guaranteed random perfect matching
+          const perm = shuffle([0, 1, 2, 3, 4, 5]);
+          const used = new Set();
+          const raw = [];
+
+          for (let u = 0; u < N; u++) {
+            const v = perm[u];
+            used.add(u + "-" + v);
+            raw.push([u, v]);
+          }
+
+          // Add 7 to 10 extra compatibility edges
+          const candidates = [];
+          for (let u = 0; u < N; u++) {
+            for (let v = 0; v < N; v++) {
+              if (!used.has(u + "-" + v)) candidates.push([u, v]);
+            }
+          }
+          const extraCount = 7 + Math.floor(Math.random() * 4);
+          const extras = shuffle(candidates).slice(0, extraCount);
+          for (const pair of extras) raw.push(pair);
+
+          const count = countPerfectMatchings(raw, 2);
+          if (count === 1) {
+            chosenRaw = raw;
+            chosenCount = 1;
+            break;
+          }
+          if (count >= 1 && count < bestFallbackCount) {
+            bestFallback = raw;
+            bestFallbackCount = count;
+          }
+        }
+
+        if (!chosenRaw) {
+          chosenRaw = bestFallback;
+          chosenCount = bestFallbackCount;
+        }
+
+        solutionCount = chosenCount;
+
+        // Compute one valid optimal solution using Kuhn's algorithm
+        edges = chosenRaw.map(([u, v], id) => ({
+          id, u, v, selected: false, inSolution: false
+        }));
+        const solSet = solveMaximumMatching(edges);
+        for (const e of edges) {
+          e.inSolution = solSet.has(e.u + "-" + e.v);
+        }
+
+        history = [];
+        showSolution = false;
+        btnReveal.textContent = "Show Match";
+        roundScored = false;
+        render();
+        checkStatus();
+      }
+
+      function saveSnapshot() {
+        history.push(edges.filter((e) => e.selected).map((e) => e.id));
+      }
+
+      function toggleEdge(edge) {
+        saveSnapshot();
+        if (edge.selected) {
+          edge.selected = false;
+        } else {
+          // Keep the selection a valid matching by replacing any conflicting pair
+          for (const other of edges) {
+            if (other.selected && (other.u === edge.u || other.v === edge.v)) {
+              other.selected = false;
+            }
+          }
+          edge.selected = true;
+        }
+        render();
+        checkStatus();
+      }
+
+      function checkStatus() {
+        const matched = edges.filter((e) => e.selected).length;
+        const countLabel = solutionCount === 1 ? "Unique match" : solutionCount + " matches (fallback)";
+        hud.textContent = "Matched: " + matched + " / " + N + " \u00b7 Solved: " + solvedCount;
+
+        if (matched === N) {
+          if (!roundScored) {
+            roundScored = true;
+            solvedCount++;
+            saveSolved(solvedCount);
+            hud.textContent = "Matched: " + matched + " / " + N + " \u00b7 Solved: " + solvedCount;
+          }
+          info.textContent = "Perfect match! (" + countLabel + ".)";
+          info.style.color = "#50c878";
+        } else {
+          const leftRemaining = N - matched;
+          info.textContent = leftRemaining + " pair" + (leftRemaining > 1 ? "s" : "") + " left \u00b7 " + countLabel;
+          info.style.color = "#9fb3c8";
+        }
+      }
+
+      function distToSegment(px, py, x1, y1, x2, y2) {
+        const dx = x2 - x1;
+        const dy = y2 - y1;
+        const lenSq = dx * dx + dy * dy;
+        const t = lenSq === 0 ? 0 : Math.max(0, Math.min(1, ((px - x1) * dx + (py - y1) * dy) / lenSq));
+        return Math.hypot(px - (x1 + t * dx), py - (y1 + t * dy));
+      }
+
+      function render() {
+        ctx.fillStyle = "#1b2838";
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+        // Column headers
+        ctx.fillStyle = "#9fb3c8";
+        ctx.font = "700 14px sans-serif";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText("BOYS", LEFT_X, 30);
+        ctx.fillText("GIRLS", RIGHT_X, 30);
+
+        // Draw unselected edges first so active/hint edges sit cleanly on top
+        const ordered = [...edges].sort((a, b) => {
+          const pa = a.selected ? 2 : (showSolution && a.inSolution ? 1 : 0);
+          const pb = b.selected ? 2 : (showSolution && b.inSolution ? 1 : 0);
+          return pa - pb;
+        });
+
+        for (const e of ordered) {
+          const a = leftNodes[e.u];
+          const b = rightNodes[e.v];
+          const isHint = showSolution && e.inSolution;
+
+          ctx.strokeStyle = e.selected
+            ? "#50c878"
+            : (isHint ? "#facc15" : "rgba(148, 163, 184, 0.30)");
+          ctx.lineWidth = e.selected ? 5 : (isHint ? 3.5 : 2.2);
+          ctx.setLineDash(isHint && !e.selected ? [7, 5] : []);
+          ctx.beginPath();
+          ctx.moveTo(a.x, a.y);
+          ctx.lineTo(b.x, b.y);
+          ctx.stroke();
+          ctx.setLineDash([]);
+        }
+
+        const matchedLeft = new Set(edges.filter((e) => e.selected).map((e) => e.u));
+        const matchedRight = new Set(edges.filter((e) => e.selected).map((e) => e.v));
+        const emojiFont = '28px "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif';
+
+        // Boys (left)
+        for (const node of leftNodes) {
+          const active = matchedLeft.has(node.id);
+          ctx.fillStyle = active ? "#14532d" : "#1e3a5f";
+          ctx.strokeStyle = active ? "#50c878" : "#93c5fd";
+          ctx.lineWidth = 3;
+          ctx.beginPath();
+          ctx.arc(node.x, node.y, NODE_R, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+
+          ctx.font = emojiFont;
+          ctx.textAlign = "center";
+          ctx.textBaseline = "middle";
+          ctx.fillText(node.label, node.x, node.y + 1.5);
+        }
+
+        // Girls (right)
+        for (const node of rightNodes) {
+          const active = matchedRight.has(node.id);
+          ctx.fillStyle = active ? "#14532d" : "#4a2545";
+          ctx.strokeStyle = active ? "#50c878" : "#f9a8d4";
+          ctx.lineWidth = 3;
+          ctx.beginPath();
+          ctx.arc(node.x, node.y, NODE_R, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+
+          ctx.font = emojiFont;
+          ctx.textAlign = "center";
+          ctx.textBaseline = "middle";
+          ctx.fillText(node.label, node.x, node.y + 1.5);
+        }
+      }
+
+      canvas.addEventListener("click", (ev) => {
+        const rect = canvas.getBoundingClientRect();
+        const x = (ev.clientX - rect.left) * (canvas.width / rect.width);
+        const y = (ev.clientY - rect.top) * (canvas.height / rect.height);
+
+        let bestEdge = null;
+        let bestDist = 18;
+        for (const e of edges) {
+          const a = leftNodes[e.u];
+          const b = rightNodes[e.v];
+          const d = distToSegment(x, y, a.x, a.y, b.x, b.y);
+          if (d < bestDist) {
+            bestDist = d;
+            bestEdge = e;
+          }
+        }
+        if (bestEdge) toggleEdge(bestEdge);
+      });
+
+      btnUndo.addEventListener("click", () => {
+        const prev = history.pop();
+        if (!prev) return;
+        const set = new Set(prev);
+        for (const e of edges) e.selected = set.has(e.id);
+        render();
+        checkStatus();
+      });
+
+      btnClear.addEventListener("click", () => {
+        if (edges.some((e) => e.selected)) saveSnapshot();
+        for (const e of edges) e.selected = false;
+        render();
+        checkStatus();
+      });
+
+      btnReveal.addEventListener("click", () => {
+        showSolution = !showSolution;
+        btnReveal.textContent = showSolution ? "Hide Match" : "Show Match";
+        render();
+      });
+
+      btnNew.addEventListener("click", generateBoard);
+
+      generateBoard();
+    })();
+  </script>
+</body>
+</html>
