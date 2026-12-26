@@ -1,0 +1,446 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>Traveling Salesman · 12 Cities</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 100%;
+      min-height: 100svh;
+      background: #141923;
+      color: #e6edf3;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      padding: max(12px, env(safe-area-inset-top)) 12px max(18px, env(safe-area-inset-bottom));
+      gap: 10px;
+    }
+    .topbar {
+      width: 100%;
+      max-width: 560px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 0.85rem;
+    }
+    .topbar a { color: #9fb3c8; text-decoration: none; }
+    .hud {
+      font-size: 0.96rem;
+      font-weight: 700;
+      text-align: center;
+      max-width: 560px;
+    }
+    .info {
+      font-size: 0.85rem;
+      color: #9fb3c8;
+      text-align: center;
+      max-width: 560px;
+      min-height: 1.25em;
+    }
+    canvas {
+      background: #1b2838;
+      border-radius: 10px;
+      display: block;
+      width: 100%;
+      max-width: 560px;
+      touch-action: manipulation;
+      -webkit-tap-highlight-color: transparent;
+      cursor: pointer;
+    }
+    .controls {
+      display: flex;
+      gap: 8px;
+      width: 100%;
+      max-width: 560px;
+    }
+    button {
+      flex: 1 1 0;
+      border: none;
+      border-radius: 8px;
+      padding: 12px 10px;
+      font-weight: 700;
+      font-size: 0.92rem;
+      background: #2b3648;
+      color: #ffffff;
+      cursor: pointer;
+      touch-action: manipulation;
+    }
+    button:active { opacity: 0.85; }
+    button:disabled { opacity: 0.45; cursor: not-allowed; }
+  </style>
+</head>
+<body>
+  <div class="topbar">
+    <a href="../index.html">&larr; Games</a>
+    <span>Traveling Salesman &middot; 12 Points</span>
+  </div>
+  <div id="hud" class="hud">Tour: 0 &middot; Optimal: 0 &middot; Solved: 0</div>
+  <div id="info" class="info">Tap all 12 cities (A&ndash;L) in order to form the shortest closed loop.</div>
+  <canvas id="board" width="560" height="520"></canvas>
+  <div class="controls">
+    <button id="btnUndo" type="button">Undo</button>
+    <button id="btnClear" type="button">Clear</button>
+    <button id="btnReveal" type="button">Show Optimal</button>
+    <button id="btnNew" type="button">New Board</button>
+  </div>
+
+  <script>
+    (function () {
+      const N = 12;
+      const LABELS = ["A", "B", "C", "D", "E", "F", "G", "H", "I", "J", "K", "L"];
+      const SOLVED_KEY = "aguadix_tsp_12_solved_v1";
+
+      const canvas = document.getElementById("board");
+      const ctx = canvas.getContext("2d");
+      const hud = document.getElementById("hud");
+      const info = document.getElementById("info");
+      const btnUndo = document.getElementById("btnUndo");
+      const btnClear = document.getElementById("btnClear");
+      const btnReveal = document.getElementById("btnReveal");
+      const btnNew = document.getElementById("btnNew");
+
+      const PAD_X = 42;
+      const PAD_Y = 42;
+      const MIN_DIST = 72;
+      const NODE_R = 19;
+
+      let nodes = [];          // { id, label, x, y }
+      let dist = [];           // NxN rounded Euclidean distances
+      let optimalTour = [];    // array of node indices length N
+      let optimalLen = 0;
+      let path = [];           // user's visited node indices
+      let showOptimal = false;
+      let solvedCount = loadSolved();
+      let roundScored = false;
+
+      function loadSolved() {
+        try {
+          const v = Number(localStorage.getItem(SOLVED_KEY) || 0);
+          return Number.isFinite(v) && v > 0 ? Math.floor(v) : 0;
+        } catch (_) { return 0; }
+      }
+
+      function saveSolved(v) {
+        try { localStorage.setItem(SOLVED_KEY, String(v)); } catch (_) {}
+      }
+
+      function computeDistances() {
+        dist = Array.from({ length: N }, () => Array(N).fill(0));
+        for (let i = 0; i < N; i++) {
+          for (let j = i + 1; j < N; j++) {
+            const d = Math.round(Math.hypot(nodes[i].x - nodes[j].x, nodes[i].y - nodes[j].y) / 10);
+            dist[i][j] = d;
+            dist[j][i] = d;
+          }
+        }
+      }
+
+      function tourLength(order, closed) {
+        if (order.length < 2) return 0;
+        let total = 0;
+        for (let i = 0; i < order.length - 1; i++) {
+          total += dist[order[i]][order[i + 1]];
+        }
+        if (closed && order.length === N) {
+          total += dist[order[N - 1]][order[0]];
+        }
+        return total;
+      }
+
+      // Exact Held-Karp DP fixing start node 0; bit b corresponds to city b + 1
+      function solveExactTSP() {
+        const M = N - 1;               // 11 remaining cities
+        const SIZE = 1 << M;           // 2,048 subsets
+        const INF = 1e9;
+        const dp = new Float64Array(SIZE * M).fill(INF);
+        const parent = new Int8Array(SIZE * M).fill(-1);
+
+        // Base cases: 0 -> (j + 1)
+        for (let j = 0; j < M; j++) {
+          const mask = 1 << j;
+          dp[mask * M + j] = dist[0][j + 1];
+        }
+
+        // Transitions over subsets
+        for (let mask = 1; mask < SIZE; mask++) {
+          const rowOffset = mask * M;
+          for (let j = 0; j < M; j++) {
+            if (!(mask & (1 << j))) continue;
+            const curCost = dp[rowOffset + j];
+            if (curCost >= INF) continue;
+
+            for (let k = 0; k < M; k++) {
+              if (mask & (1 << k)) continue;
+              const nextMask = mask | (1 << k);
+              const nextIdx = nextMask * M + k;
+              const cand = curCost + dist[j + 1][k + 1];
+              if (cand < dp[nextIdx]) {
+                dp[nextIdx] = cand;
+                parent[nextIdx] = j;
+              }
+            }
+          }
+        }
+
+        // Close loop back to node 0
+        const fullMask = SIZE - 1;
+        let bestLen = INF;
+        let lastCity = -1;
+        for (let j = 0; j < M; j++) {
+          const cand = dp[fullMask * M + j] + dist[j + 1][0];
+          if (cand < bestLen) {
+            bestLen = cand;
+            lastCity = j;
+          }
+        }
+
+        // Reconstruct optimal tour
+        const tour = Array(N);
+        tour[0] = 0;
+        let curMask = fullMask;
+        let curJ = lastCity;
+        for (let idx = N - 1; idx >= 1; idx--) {
+          tour[idx] = curJ + 1;
+          const prevJ = parent[curMask * M + curJ];
+          curMask ^= (1 << curJ);
+          curJ = prevJ;
+        }
+
+        return { tour, len: bestLen };
+      }
+
+      function generateBoard() {
+        nodes = [];
+        let guard = 0;
+        while (nodes.length < N && guard < 8000) {
+          guard++;
+          const x = PAD_X + Math.random() * (canvas.width - PAD_X * 2);
+          const y = PAD_Y + Math.random() * (canvas.height - PAD_Y * 2);
+          let ok = true;
+          for (const p of nodes) {
+            if (Math.hypot(x - p.x, y - p.y) < MIN_DIST) {
+              ok = false;
+              break;
+            }
+          }
+          if (ok) {
+            nodes.push({ id: nodes.length, label: LABELS[nodes.length], x, y });
+          }
+        }
+
+        while (nodes.length < N) {
+          const i = nodes.length;
+          const angle = (i / N) * Math.PI * 2 - Math.PI / 2;
+          const x = canvas.width / 2 + Math.cos(angle) * 200;
+          const y = canvas.height / 2 + Math.sin(angle) * 185;
+          nodes.push({ id: i, label: LABELS[i], x, y });
+        }
+
+        computeDistances();
+        const sol = solveExactTSP();
+        optimalTour = sol.tour;
+        optimalLen = sol.len;
+
+        path = [];
+        showOptimal = false;
+        btnReveal.textContent = "Show Optimal";
+        roundScored = false;
+        render();
+        checkStatus();
+      }
+
+      function checkStatus() {
+        const closed = path.length === N;
+        const curLen = tourLength(path, closed);
+        hud.textContent = "Tour: " + curLen + " \u00b7 Optimal: " + optimalLen + " \u00b7 Solved: " + solvedCount;
+
+        if (closed) {
+          if (curLen === optimalLen) {
+            if (!roundScored) {
+              roundScored = true;
+              solvedCount++;
+              saveSolved(solvedCount);
+              hud.textContent = "Tour: " + curLen + " \u00b7 Optimal: " + optimalLen + " \u00b7 Solved: " + solvedCount;
+            }
+            info.textContent = "Optimal tour found! Shortest possible loop is " + optimalLen + ".";
+            info.style.color = "#50c878";
+          } else {
+            const diff = curLen - optimalLen;
+            info.textContent = "Closed loop (" + curLen + "), but " + diff + " longer than optimal.";
+            info.style.color = "#facc15";
+          }
+        } else {
+          const left = N - path.length;
+          info.textContent = left + " cit" + (left === 1 ? "y" : "ies") + " left to visit.";
+          info.style.color = "#9fb3c8";
+        }
+      }
+
+      function drawEdgeLabel(a, b, text, color) {
+        const mx = (a.x + b.x) / 2;
+        const my = (a.y + b.y) / 2;
+        ctx.font = "700 11.5px sans-serif";
+        const w = ctx.measureText(text).width + 8;
+        ctx.fillStyle = "rgba(20, 25, 35, 0.90)";
+        ctx.beginPath();
+        ctx.roundRect(mx - w / 2, my - 9, w, 18, 4);
+        ctx.fill();
+        ctx.fillStyle = color;
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText(text, mx, my + 0.5);
+      }
+
+      function render() {
+        ctx.fillStyle = "#1b2838";
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+        // Subtle complete-graph web for spatial reference
+        ctx.strokeStyle = "rgba(148, 163, 184, 0.09)";
+        ctx.lineWidth = 1;
+        for (let i = 0; i < N; i++) {
+          for (let j = i + 1; j < N; j++) {
+            ctx.beginPath();
+            ctx.moveTo(nodes[i].x, nodes[i].y);
+            ctx.lineTo(nodes[j].x, nodes[j].y);
+            ctx.stroke();
+          }
+        }
+
+        // Optional optimal tour hint (gold dashed, hidden until toggled)
+        if (showOptimal && optimalTour.length === N) {
+          ctx.strokeStyle = "#facc15";
+          ctx.lineWidth = 3.5;
+          ctx.setLineDash([8, 5]);
+          ctx.beginPath();
+          ctx.moveTo(nodes[optimalTour[0]].x, nodes[optimalTour[0]].y);
+          for (let i = 1; i < N; i++) {
+            ctx.lineTo(nodes[optimalTour[i]].x, nodes[optimalTour[i]].y);
+          }
+          ctx.closePath();
+          ctx.stroke();
+          ctx.setLineDash([]);
+        }
+
+        // Player's current path
+        if (path.length >= 2) {
+          const isComplete = path.length === N;
+          const isOptimal = isComplete && tourLength(path, true) === optimalLen;
+          ctx.strokeStyle = isOptimal ? "#50c878" : (isComplete ? "#38bdf8" : "#60a5fa");
+          ctx.lineWidth = 4;
+          ctx.lineJoin = "round";
+          ctx.beginPath();
+          ctx.moveTo(nodes[path[0]].x, nodes[path[0]].y);
+          for (let i = 1; i < path.length; i++) {
+            ctx.lineTo(nodes[path[i]].x, nodes[path[i]].y);
+          }
+          if (isComplete) ctx.closePath();
+          ctx.stroke();
+
+          for (let i = 0; i < path.length - 1; i++) {
+            const u = path[i], v = path[i + 1];
+            drawEdgeLabel(nodes[u], nodes[v], String(dist[u][v]), "#e6edf3");
+          }
+          if (isComplete) {
+            const u = path[N - 1], v = path[0];
+            drawEdgeLabel(nodes[u], nodes[v], String(dist[u][v]), isOptimal ? "#86efac" : "#e6edf3");
+          }
+        }
+
+        // Nodes
+        const visitedSet = new Set(path);
+        const startId = path.length > 0 ? path[0] : -1;
+        const lastId = path.length > 0 ? path[path.length - 1] : -1;
+
+        for (const node of nodes) {
+          const visited = visitedSet.has(node.id);
+          const isStart = node.id === startId;
+          const isLast = node.id === lastId;
+
+          ctx.fillStyle = isStart
+            ? "#14532d"
+            : (visited ? "#1e3a5f" : "#2b3648");
+          ctx.strokeStyle = isLast
+            ? "#facc15"
+            : (isStart ? "#50c878" : (visited ? "#60a5fa" : "#94a3b8"));
+          ctx.lineWidth = isLast ? 3.5 : 2.5;
+
+          ctx.beginPath();
+          ctx.arc(node.x, node.y, NODE_R, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+
+          ctx.fillStyle = "#ffffff";
+          ctx.font = "800 15px sans-serif";
+          ctx.textAlign = "center";
+          ctx.textBaseline = "middle";
+          ctx.fillText(node.label, node.x, node.y + 0.5);
+
+          if (visited) {
+            const orderNum = path.indexOf(node.id) + 1;
+            ctx.fillStyle = "#141923";
+            ctx.beginPath();
+            ctx.arc(node.x + NODE_R * 0.74, node.y - NODE_R * 0.74, 8.5, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.fillStyle = "#facc15";
+            ctx.font = "700 10px sans-serif";
+            ctx.fillText(String(orderNum), node.x + NODE_R * 0.74, node.y - NODE_R * 0.74 + 0.5);
+          }
+        }
+      }
+
+      canvas.addEventListener("click", (ev) => {
+        const rect = canvas.getBoundingClientRect();
+        const x = (ev.clientX - rect.left) * (canvas.width / rect.width);
+        const y = (ev.clientY - rect.top) * (canvas.height / rect.height);
+
+        let hit = null;
+        let bestD = NODE_R + 12;
+        for (const node of nodes) {
+          const d = Math.hypot(x - node.x, y - node.y);
+          if (d < bestD) {
+            bestD = d;
+            hit = node;
+          }
+        }
+        if (!hit) return;
+
+        if (path.length > 0 && path[path.length - 1] === hit.id) {
+          path.pop();
+        } else if (!path.includes(hit.id)) {
+          path.push(hit.id);
+        }
+        render();
+        checkStatus();
+      });
+
+      btnUndo.addEventListener("click", () => {
+        if (path.length === 0) return;
+        path.pop();
+        render();
+        checkStatus();
+      });
+
+      btnClear.addEventListener("click", () => {
+        path = [];
+        render();
+        checkStatus();
+      });
+
+      btnReveal.addEventListener("click", () => {
+        showOptimal = !showOptimal;
+        btnReveal.textContent = showOptimal ? "Hide Optimal" : "Show Optimal";
+        render();
+        checkStatus();
+      });
+
+      btnNew.addEventListener("click", generateBoard);
+
+      generateBoard();
+    })();
+  </script>
+</body>
+</html>
