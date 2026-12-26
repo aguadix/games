@@ -1,0 +1,618 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>Pickup &amp; Delivery TSP · 4 Pairs</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 100%;
+      min-height: 100svh;
+      background: #141923;
+      color: #e6edf3;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      padding: max(12px, env(safe-area-inset-top)) 12px max(18px, env(safe-area-inset-bottom));
+      gap: 10px;
+    }
+    .topbar {
+      width: 100%;
+      max-width: 560px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 0.85rem;
+      color: #9fb3c8;
+    }
+    .topbar a { color: #9fb3c8; text-decoration: none; }
+    .hud {
+      font-size: 0.95rem;
+      font-weight: 700;
+      text-align: center;
+      max-width: 560px;
+    }
+    .info {
+      font-size: 0.84rem;
+      color: #9fb3c8;
+      text-align: center;
+      max-width: 560px;
+      min-height: 1.25em;
+    }
+    .legend {
+      width: 100%;
+      max-width: 560px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      padding: 6px 10px;
+      border-radius: 8px;
+      background: #1b2838;
+      font-size: 0.8rem;
+      font-weight: 700;
+    }
+    .legend-cap {
+      padding: 3px 8px;
+      border-radius: 6px;
+      background: #2b3648;
+      color: #facc15;
+    }
+    .legend-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 3px 8px;
+      border-radius: 6px;
+      background: #141923;
+      border: 1px solid #334155;
+      color: #e6edf3;
+    }
+    .legend-chip.done {
+      opacity: 0.45;
+      text-decoration: line-through;
+    }
+    .legend-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      flex-shrink: 0;
+    }
+    canvas {
+      background: #1b2838;
+      border-radius: 10px;
+      display: block;
+      width: 100%;
+      max-width: 560px;
+      touch-action: manipulation;
+      -webkit-tap-highlight-color: transparent;
+      cursor: pointer;
+    }
+    .controls {
+      display: flex;
+      gap: 8px;
+      width: 100%;
+      max-width: 560px;
+    }
+    button {
+      flex: 1 1 0;
+      border: none;
+      border-radius: 8px;
+      padding: 12px 10px;
+      font-weight: 700;
+      font-size: 0.92rem;
+      background: #2b3648;
+      color: #ffffff;
+      cursor: pointer;
+      touch-action: manipulation;
+    }
+    button:active { opacity: 0.85; }
+    button:disabled { opacity: 0.45; cursor: not-allowed; }
+  </style>
+</head>
+<body>
+  <div class="topbar">
+    <a href="../index.html">&larr; Games</a>
+    <span id="seedLabel">Seed: #0</span>
+  </div>
+  <div id="hud" class="hud">Tour: 0 &middot; Optimal: 0 &middot; Load: 0/10 &middot; Solved: 0</div>
+  <div id="info" class="info">Start at HUB, pick up P1&ndash;P4, deliver D1&ndash;D4 within Q=10, and return.</div>
+  <div id="legend" class="legend" aria-label="Capacity and pair weights"></div>
+  <canvas id="board" width="560" height="520"></canvas>
+  <div class="controls">
+    <button id="btnUndo" type="button">Undo</button>
+    <button id="btnClear" type="button">Clear</button>
+    <button id="btnReveal" type="button">Show Optimal</button>
+    <button id="btnNew" type="button">New Board</button>
+  </div>
+
+  <script>
+    (function () {
+      const PAIRS = 4;
+      const STOP_COUNT = PAIRS * 2; // 8 stops: indices 0..3 are P, 4..7 are D; node 8 is Depot
+      const DEPOT_ID = STOP_COUNT;
+      const CAPACITY = 10;
+      const SOLVED_KEY = "aguadix_tsppd_4p_solved_v1";
+      const PAIR_COLORS = ["#38bdf8", "#f472b6", "#a78bfa", "#fb923c"];
+
+      const canvas = document.getElementById("board");
+      const ctx = canvas.getContext("2d");
+      const hud = document.getElementById("hud");
+      const info = document.getElementById("info");
+      const legend = document.getElementById("legend");
+      const seedLabel = document.getElementById("seedLabel");
+      const btnUndo = document.getElementById("btnUndo");
+      const btnClear = document.getElementById("btnClear");
+      const btnReveal = document.getElementById("btnReveal");
+      const btnNew = document.getElementById("btnNew");
+
+      const DEPOT_X = canvas.width / 2;
+      const DEPOT_Y = canvas.height / 2;
+      const DEPOT_CLEAR_R = 78;
+      const MIN_STOP_DIST = 66;
+      const NODE_R = 20;
+
+      let seed = 0;
+      let nodes = [];          // 0..3 pickups, 4..7 deliveries, 8 depot
+      let weights = [];        // length 4, values in {3, 4, 5}
+      let capacity = CAPACITY;
+      let dist = [];           // 9x9 rounded scaled Euclidean distances
+      let optimalTour = [];    // array of node ids starting & ending at DEPOT_ID
+      let optimalLen = 0;
+      let path = [];           // player's sequence starting with DEPOT_ID
+      let showOptimal = false;
+      let solvedCount = loadSolved();
+      let roundScored = false;
+      let flashNodeId = -1;
+      let flashTimer = 0;
+
+      function loadSolved() {
+        try {
+          const v = Number(localStorage.getItem(SOLVED_KEY) || 0);
+          return Number.isFinite(v) && v > 0 ? Math.floor(v) : 0;
+        } catch (_) { return 0; }
+      }
+
+      function saveSolved(v) {
+        try { localStorage.setItem(SOLVED_KEY, String(v)); } catch (_) {}
+      }
+
+      function mulberry32(a) {
+        let t = a >>> 0;
+        return function () {
+          t += 0x6D2B79F5;
+          let r = Math.imul(t ^ (t >>> 15), 1 | t);
+          r ^= r + Math.imul(r ^ (r >>> 7), 61 | r);
+          return ((r ^ (r >>> 14)) >>> 0) / 4294967296;
+        };
+      }
+
+      function computeDistances() {
+        const total = STOP_COUNT + 1;
+        dist = Array.from({ length: total }, () => Array(total).fill(0));
+        for (let i = 0; i < total; i++) {
+          for (let j = i + 1; j < total; j++) {
+            const d = Math.round(Math.hypot(nodes[i].x - nodes[j].x, nodes[i].y - nodes[j].y) / 10);
+            dist[i][j] = d;
+            dist[j][i] = d;
+          }
+        }
+      }
+
+      function currentLoad(seq) {
+        let load = 0;
+        for (const id of seq) {
+          if (id < PAIRS) load += weights[id];
+          else if (id < DEPOT_ID) load -= weights[id - PAIRS];
+        }
+        return load;
+      }
+
+      function tourLength(seq) {
+        if (seq.length < 2) return 0;
+        let total = 0;
+        for (let i = 0; i < seq.length - 1; i++) {
+          total += dist[seq[i]][seq[i + 1]];
+        }
+        return total;
+      }
+
+      // Exact TSPPD solver with precedence, capacity, memoized dominance, and branch-and-bound
+      function solveExactTSPPD() {
+        const fullMask = (1 << STOP_COUNT) - 1;
+        const bestCost = new Map();
+        let bestLen = Infinity;
+        let bestSeq = [];
+        const seq = [DEPOT_ID];
+
+        function dfs(mask, pos, load, cost) {
+          if (cost >= bestLen) return;
+          if (mask === fullMask) {
+            const total = cost + dist[pos][DEPOT_ID];
+            if (total < bestLen) {
+              bestLen = total;
+              bestSeq = seq.concat(DEPOT_ID);
+            }
+            return;
+          }
+
+          const stateKey = (mask * 16 + pos) * 32 + load;
+          const prev = bestCost.get(stateKey);
+          if (prev !== undefined && prev <= cost) return;
+          bestCost.set(stateKey, cost);
+
+          for (let next = 0; next < STOP_COUNT; next++) {
+            if (mask & (1 << next)) continue;
+
+            if (next < PAIRS) {
+              const w = weights[next];
+              if (load + w > capacity) continue;
+              seq.push(next);
+              dfs(mask | (1 << next), next, load + w, cost + dist[pos][next]);
+              seq.pop();
+            } else {
+              const pairIdx = next - PAIRS;
+              if (!(mask & (1 << pairIdx))) continue;
+              const w = weights[pairIdx];
+              seq.push(next);
+              dfs(mask | (1 << next), next, load - w, cost + dist[pos][next]);
+              seq.pop();
+            }
+          }
+        }
+
+        dfs(0, DEPOT_ID, 0, 0);
+        return { tour: bestSeq, len: bestLen };
+      }
+
+      function buildCandidate(rng) {
+        const stops = [];
+        let guard = 0;
+        while (stops.length < STOP_COUNT && guard < 4000) {
+          guard++;
+          const x = 44 + rng() * (canvas.width - 88);
+          const y = 44 + rng() * (canvas.height - 88);
+          if (Math.hypot(x - DEPOT_X, y - DEPOT_Y) < DEPOT_CLEAR_R) continue;
+          let ok = true;
+          for (const p of stops) {
+            if (Math.hypot(x - p.x, y - p.y) < MIN_STOP_DIST) {
+              ok = false;
+              break;
+            }
+          }
+          if (ok) stops.push({ x, y });
+        }
+
+        while (stops.length < STOP_COUNT) {
+          const idx = stops.length;
+          const angle = (idx / STOP_COUNT) * Math.PI * 2 - Math.PI / 2;
+          stops.push({
+            x: DEPOT_X + Math.cos(angle) * 195,
+            y: DEPOT_Y + Math.sin(angle) * 185
+          });
+        }
+
+        nodes = [];
+        for (let i = 0; i < PAIRS; i++) {
+          nodes.push({
+            id: i, pair: i, kind: "P",
+            label: "P" + (i + 1),
+            x: stops[i].x, y: stops[i].y
+          });
+        }
+        for (let i = 0; i < PAIRS; i++) {
+          const s = stops[PAIRS + i];
+          nodes.push({
+            id: PAIRS + i, pair: i, kind: "D",
+            label: "D" + (i + 1),
+            x: s.x, y: s.y
+          });
+        }
+        nodes.push({
+          id: DEPOT_ID, pair: -1, kind: "H",
+          label: "HUB",
+          x: DEPOT_X, y: DEPOT_Y
+        });
+
+        capacity = CAPACITY;
+        weights = Array.from({ length: PAIRS }, () => 3 + Math.floor(rng() * 3)); // 3, 4, or 5
+
+        computeDistances();
+        return solveExactTSPPD();
+      }
+
+      function renderLegend() {
+        const visited = new Set(path);
+        const capHtml = '<span class="legend-cap">Q = ' + capacity + '</span>';
+        const chips = weights.map((w, i) => {
+          const done = visited.has(i) && visited.has(PAIRS + i);
+          const col = PAIR_COLORS[i];
+          return (
+            '<span class="legend-chip' + (done ? " done" : "") + '" style="border-color:' + col + '88">' +
+              '<span class="legend-dot" style="background:' + col + '"></span>' +
+              'P' + (i + 1) + '&rarr;D' + (i + 1) + ' (' + w + ')' +
+            '</span>'
+          );
+        }).join("");
+        legend.innerHTML = capHtml + chips;
+      }
+
+      function generateBoard(customSeed) {
+        seed = (typeof customSeed === "number")
+          ? customSeed
+          : ((Math.floor(Math.random() * 900000) + 100000) >>> 0);
+        seedLabel.textContent = "Seed: #" + seed;
+
+        const rng = mulberry32(seed);
+        let sol = buildCandidate(rng);
+        for (let t = 0; t < 12 && !Number.isFinite(sol.len); t++) {
+          sol = buildCandidate(rng);
+        }
+
+        optimalTour = sol.tour;
+        optimalLen = Number.isFinite(sol.len) ? sol.len : 0;
+
+        path = [DEPOT_ID];
+        showOptimal = false;
+        btnReveal.textContent = "Show Optimal";
+        roundScored = false;
+        flashNodeId = -1;
+        renderLegend();
+        render();
+        checkStatus();
+      }
+
+      function triggerFlash(nodeId, msg) {
+        flashNodeId = nodeId;
+        info.textContent = msg;
+        info.style.color = "#f87171";
+        clearTimeout(flashTimer);
+        flashTimer = setTimeout(() => {
+          flashNodeId = -1;
+          render();
+          checkStatus();
+        }, 900);
+        render();
+      }
+
+      function isCompleteTour() {
+        if (path.length !== STOP_COUNT + 2) return false;
+        if (path[0] !== DEPOT_ID || path[path.length - 1] !== DEPOT_ID) return false;
+        return new Set(path.slice(1, -1)).size === STOP_COUNT;
+      }
+
+      function checkStatus() {
+        renderLegend();
+        const load = currentLoad(path);
+        const curLen = tourLength(path);
+        hud.textContent = "Tour: " + curLen + " \u00b7 Optimal: " + optimalLen + " \u00b7 Load: " + load + "/" + capacity + " \u00b7 Solved: " + solvedCount;
+
+        if (flashNodeId !== -1) return;
+
+        if (isCompleteTour()) {
+          if (curLen === optimalLen) {
+            if (!roundScored) {
+              roundScored = true;
+              solvedCount++;
+              saveSolved(solvedCount);
+              hud.textContent = "Tour: " + curLen + " \u00b7 Optimal: " + optimalLen + " \u00b7 Load: " + load + "/" + capacity + " \u00b7 Solved: " + solvedCount;
+            }
+            info.textContent = "Optimal delivery route! Shortest possible distance is " + optimalLen + ".";
+            info.style.color = "#50c878";
+          } else {
+            const diff = curLen - optimalLen;
+            info.textContent = "Valid route (" + curLen + "), but " + diff + " over optimal.";
+            info.style.color = "#facc15";
+          }
+        } else {
+          const visitedStops = new Set(path.filter((id) => id < STOP_COUNT)).size;
+          const remaining = STOP_COUNT - visitedStops;
+          if (remaining === 0) {
+            info.textContent = "All parcels delivered! Tap HUB to finish.";
+            info.style.color = "#50c878";
+          } else {
+            info.textContent = remaining + " stop" + (remaining === 1 ? "" : "s") + " left to visit.";
+            info.style.color = "#9fb3c8";
+          }
+        }
+      }
+
+      function drawEdgeLabel(a, b, text, color) {
+        const mx = (a.x + b.x) / 2;
+        const my = (a.y + b.y) / 2;
+        ctx.font = "700 11.5px sans-serif";
+        const w = ctx.measureText(text).width + 8;
+        ctx.fillStyle = "rgba(20, 25, 35, 0.90)";
+        ctx.beginPath();
+        ctx.roundRect(mx - w / 2, my - 9, w, 18, 4);
+        ctx.fill();
+        ctx.fillStyle = color;
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText(text, mx, my + 0.5);
+      }
+
+      function render() {
+        ctx.fillStyle = "#1b2838";
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+        ctx.setLineDash([4, 5]);
+        ctx.lineWidth = 1.4;
+        for (let i = 0; i < PAIRS; i++) {
+          const p = nodes[i];
+          const d = nodes[PAIRS + i];
+          ctx.strokeStyle = PAIR_COLORS[i] + "44";
+          ctx.beginPath();
+          ctx.moveTo(p.x, p.y);
+          ctx.lineTo(d.x, d.y);
+          ctx.stroke();
+        }
+        ctx.setLineDash([]);
+
+        if (showOptimal && optimalTour.length > 1) {
+          ctx.strokeStyle = "#facc15";
+          ctx.lineWidth = 3.8;
+          ctx.setLineDash([9, 6]);
+          ctx.beginPath();
+          ctx.moveTo(nodes[optimalTour[0]].x, nodes[optimalTour[0]].y);
+          for (let i = 1; i < optimalTour.length; i++) {
+            ctx.lineTo(nodes[optimalTour[i]].x, nodes[optimalTour[i]].y);
+          }
+          ctx.stroke();
+          ctx.setLineDash([]);
+        }
+
+        if (path.length >= 2) {
+          const complete = isCompleteTour();
+          const isOpt = complete && tourLength(path) === optimalLen;
+          ctx.strokeStyle = isOpt ? "#50c878" : (complete ? "#38bdf8" : "#60a5fa");
+          ctx.lineWidth = 4;
+          ctx.lineJoin = "round";
+          ctx.beginPath();
+          ctx.moveTo(nodes[path[0]].x, nodes[path[0]].y);
+          for (let i = 1; i < path.length; i++) {
+            ctx.lineTo(nodes[path[i]].x, nodes[path[i]].y);
+          }
+          ctx.stroke();
+
+          for (let i = 0; i < path.length - 1; i++) {
+            const u = path[i], v = path[i + 1];
+            drawEdgeLabel(nodes[u], nodes[v], String(dist[u][v]), "#e6edf3");
+          }
+        }
+
+        const visitedSet = new Set(path);
+        const lastId = path[path.length - 1];
+        const allStopsDone = new Set(path.filter((id) => id < STOP_COUNT)).size === STOP_COUNT;
+
+        for (let i = 0; i < STOP_COUNT; i++) {
+          const node = nodes[i];
+          const visited = visitedSet.has(i);
+          const isLast = i === lastId;
+          const isFlash = i === flashNodeId;
+          const col = PAIR_COLORS[node.pair];
+
+          ctx.fillStyle = isFlash ? "#7f1d1d" : (visited ? "#16202c" : "#253244");
+          ctx.strokeStyle = isFlash ? "#f87171" : (isLast ? "#facc15" : (visited ? "#64748b" : col));
+          ctx.lineWidth = isLast || isFlash ? 3.8 : 2.8;
+
+          ctx.beginPath();
+          if (node.kind === "P") {
+            ctx.arc(node.x, node.y, NODE_R, 0, Math.PI * 2);
+          } else {
+            ctx.roundRect(node.x - NODE_R, node.y - NODE_R, NODE_R * 2, NODE_R * 2, 7);
+          }
+          ctx.fill();
+          ctx.stroke();
+
+          ctx.fillStyle = visited ? "#94a3b8" : "#ffffff";
+          ctx.font = "800 13px sans-serif";
+          ctx.textAlign = "center";
+          ctx.textBaseline = "middle";
+          ctx.fillText(node.label, node.x, node.y - 3);
+
+          ctx.fillStyle = col;
+          ctx.font = "700 10px sans-serif";
+          ctx.fillText("w" + weights[node.pair], node.x, node.y + 10);
+        }
+
+        const hub = nodes[DEPOT_ID];
+        ctx.fillStyle = allStopsDone ? "#14532d" : "#1e293b";
+        ctx.strokeStyle = allStopsDone ? "#50c878" : "#facc15";
+        ctx.lineWidth = 3.5;
+        ctx.beginPath();
+        ctx.arc(hub.x, hub.y, NODE_R + 5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.fillStyle = "#ffffff";
+        ctx.font = "800 12px sans-serif";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText("HUB", hub.x, hub.y + 0.5);
+      }
+
+      canvas.addEventListener("click", (ev) => {
+        const rect = canvas.getBoundingClientRect();
+        const x = (ev.clientX - rect.left) * (canvas.width / rect.width);
+        const y = (ev.clientY - rect.top) * (canvas.height / rect.height);
+
+        let hit = null;
+        let bestD = NODE_R + 14;
+        for (const node of nodes) {
+          const r = node.id === DEPOT_ID ? NODE_R + 5 : NODE_R;
+          const d = Math.hypot(x - node.x, y - node.y);
+          if (d < r + 12 && d < bestD) {
+            bestD = d;
+            hit = node;
+          }
+        }
+        if (!hit) return;
+
+        if (path.length > 1 && path[path.length - 1] === hit.id) {
+          path.pop();
+          render();
+          checkStatus();
+          return;
+        }
+
+        if (hit.id === DEPOT_ID) {
+          const visitedStops = new Set(path.filter((id) => id < STOP_COUNT)).size;
+          if (visitedStops === STOP_COUNT && path[path.length - 1] !== DEPOT_ID) {
+            path.push(DEPOT_ID);
+          } else if (visitedStops < STOP_COUNT) {
+            triggerFlash(DEPOT_ID, "Deliver all parcels before returning to HUB.");
+            return;
+          }
+        } else {
+          if (path.includes(hit.id)) return;
+          if (hit.kind === "D") {
+            const pickupId = hit.pair;
+            if (!path.includes(pickupId)) {
+              triggerFlash(pickupId, "Pick up P" + (hit.pair + 1) + " before delivering D" + (hit.pair + 1) + ".");
+              return;
+            }
+          } else {
+            const load = currentLoad(path);
+            if (load + weights[hit.pair] > capacity) {
+              triggerFlash(hit.id, "Capacity full (" + load + "/" + capacity + "). Drop a parcel first.");
+              return;
+            }
+          }
+          path.push(hit.id);
+        }
+
+        render();
+        checkStatus();
+      });
+
+      btnUndo.addEventListener("click", () => {
+        if (path.length <= 1) return;
+        path.pop();
+        render();
+        checkStatus();
+      });
+
+      btnClear.addEventListener("click", () => {
+        path = [DEPOT_ID];
+        render();
+        checkStatus();
+      });
+
+      btnReveal.addEventListener("click", () => {
+        showOptimal = !showOptimal;
+        btnReveal.textContent = showOptimal ? "Hide Optimal" : "Show Optimal";
+        render();
+        checkStatus();
+      });
+
+      btnNew.addEventListener("click", () => generateBoard());
+
+      generateBoard();
+    })();
+  </script>
+</body>
+</html>
