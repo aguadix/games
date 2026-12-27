@@ -1,0 +1,568 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>Truchet Circles · 6×6</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 100%;
+      min-height: 100svh;
+      background: #141923;
+      color: #e6edf3;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      padding: max(12px, env(safe-area-inset-top)) 12px max(18px, env(safe-area-inset-bottom));
+      gap: 10px;
+    }
+    .topbar {
+      width: 100%;
+      max-width: 480px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 0.85rem;
+      color: #9fb3c8;
+    }
+    .topbar a { color: #9fb3c8; text-decoration: none; }
+    .hud {
+      font-size: 0.96rem;
+      font-weight: 700;
+      text-align: center;
+      max-width: 480px;
+    }
+    .info {
+      font-size: 0.84rem;
+      color: #9fb3c8;
+      text-align: center;
+      max-width: 480px;
+      min-height: 1.25em;
+    }
+    canvas {
+      background: #1b2838;
+      border-radius: 12px;
+      display: block;
+      width: 100%;
+      max-width: 480px;
+      aspect-ratio: 1 / 1;
+      touch-action: manipulation;
+      -webkit-tap-highlight-color: transparent;
+      cursor: pointer;
+    }
+    .controls {
+      display: flex;
+      gap: 8px;
+      width: 100%;
+      max-width: 480px;
+    }
+    button {
+      flex: 1 1 0;
+      border: none;
+      border-radius: 8px;
+      padding: 12px 10px;
+      font-weight: 700;
+      font-size: 0.92rem;
+      background: #2b3648;
+      color: #ffffff;
+      cursor: pointer;
+      touch-action: manipulation;
+    }
+    button:active { opacity: 0.85; }
+    button:disabled { opacity: 0.45; cursor: not-allowed; }
+    .btn-primary {
+      background: #2563eb;
+    }
+  </style>
+</head>
+<body>
+  <div class="topbar">
+    <a href="../index.html">&larr; Games</a>
+    <span id="seedLabel">Seed: #0</span>
+  </div>
+  <div id="hud" class="hud">Circles: 0 &middot; Flips: 0/10 &middot; Target: 0 &middot; Best: 0</div>
+  <div id="info" class="info">Tap any tile to flip it 90&deg;. Form as many closed circles as you can in 10 flips.</div>
+  <canvas id="board" width="480" height="480"></canvas>
+  <div class="controls">
+    <button id="btnUndo" type="button">Undo</button>
+    <button id="btnReset" type="button">Reset</button>
+    <button id="btnHint" type="button">Show Target</button>
+    <button id="btnNew" class="btn-primary" type="button">New Board</button>
+  </div>
+
+  <script>
+    (function () {
+      const N = 6;
+      const MAX_FLIPS = 10;
+      const CELLS = N * N;
+      const BEST_KEY = "aguadix_truchet_6x6_best_v1";
+
+      // Each cell (r, c) has 4 edge midpoints (ports):
+      // 0: Top, 1: Right, 2: Bottom, 3: Left
+      // Orientation 0 ('/'): pairs (0, 3) and (1, 2)  -> arcs around TL and BR corners
+      // Orientation 1 ('\'): pairs (0, 1) and (2, 3)  -> arcs around TR and BL corners
+
+      const canvas = document.getElementById("board");
+      const ctx = canvas.getContext("2d");
+      const hud = document.getElementById("hud");
+      const info = document.getElementById("info");
+      const seedLabel = document.getElementById("seedLabel");
+
+      const btnUndo = document.getElementById("btnUndo");
+      const btnReset = document.getElementById("btnReset");
+      const btnHint = document.getElementById("btnHint");
+      const btnNew = document.getElementById("btnNew");
+
+      let seed = 0;
+      let startGrid = new Uint8Array(CELLS);
+      let grid = new Uint8Array(CELLS);
+      let history = [];          // array of cell indices flipped
+      let lastFlipped = -1;
+      let bestAllTime = loadBest();
+      let targetScore = 0;
+      let targetFlips = [];      // sequence of cell indices from beam search
+      let showTarget = false;
+
+      // Visual animation state per tile (0..1 transition toward grid[i])
+      let animAngles = new Float32Array(CELLS);
+      let rafId = 0;
+
+      function loadBest() {
+        try {
+          const v = Number(localStorage.getItem(BEST_KEY) || 0);
+          return Number.isFinite(v) && v > 0 ? Math.floor(v) : 0;
+        } catch (_) { return 0; }
+      }
+
+      function saveBest(v) {
+        try { localStorage.setItem(BEST_KEY, String(v)); } catch (_) {}
+      }
+
+      function mulberry32(a) {
+        let t = a >>> 0;
+        return function () {
+          t += 0x6D2B79F5;
+          let r = Math.imul(t ^ (t >>> 15), 1 | t);
+          r ^= r + Math.imul(r ^ (r >>> 7), 61 | r);
+          return ((r ^ (r >>> 14)) >>> 0) / 4294967296;
+        };
+      }
+
+      // Port ID mapping: 0..(CELLS*4 - 1)
+      // Inside a cell, every port connects to one partner port inside the cell,
+      // and to one neighbor port across the shared cell edge (or boundary if outside).
+      function analyzeGrid(g) {
+        const totalPorts = CELLS * 4;
+        const visited = new Uint8Array(totalPorts);
+        const isClosedArc = new Uint8Array(totalPorts); // marks ports belonging to closed loops
+        const loopIdOfPort = new Int16Array(totalPorts);
+        loopIdOfPort.fill(-1);
+
+        let closedCount = 0;
+
+        for (let start = 0; start < totalPorts; start++) {
+          if (visited[start]) continue;
+
+          const comp = [];
+          let hitBorder = false;
+
+          // Trace in both directions from start using an explicit walk
+          let curr = start;
+          let useInternal = true;
+          while (curr !== -1 && !visited[curr]) {
+            visited[curr] = 1;
+            comp.push(curr);
+
+            const cell = curr >> 2;
+            const port = curr & 3;
+            const r = Math.floor(cell / N);
+            const c = cell % N;
+
+            if (useInternal) {
+              const orient = g[cell];
+              let partner;
+              if (orient === 0) {
+                // '/' : 0<->3, 1<->2
+                partner = (port === 0) ? 3 : (port === 3) ? 0 : (port === 1) ? 2 : 1;
+              } else {
+                // '\' : 0<->1, 2<->3
+                partner = (port === 0) ? 1 : (port === 1) ? 0 : (port === 2) ? 3 : 2;
+              }
+              curr = (cell << 2) | partner;
+              useInternal = false;
+            } else {
+              // Step across edge to adjacent cell
+              let nr = r, nc = c, nport = -1;
+              if (port === 0) { nr = r - 1; nport = 2; }
+              else if (port === 1) { nc = c + 1; nport = 3; }
+              else if (port === 2) { nr = r + 1; nport = 0; }
+              else { nc = c - 1; nport = 1; }
+
+              if (nr < 0 || nr >= N || nc < 0 || nc >= N) {
+                hitBorder = true;
+                curr = -1;
+              } else {
+                curr = ((nr * N + nc) << 2) | nport;
+                useInternal = true;
+              }
+            }
+          }
+
+          // If we started in the middle of an open path, walk backwards too
+          if (hitBorder) {
+            let bcurr = start;
+            let bInternal = false;
+            while (true) {
+              const cell = bcurr >> 2;
+              const port = bcurr & 3;
+              const r = Math.floor(cell / N);
+              const c = cell % N;
+              let next = -1;
+
+              if (bInternal) {
+                const orient = g[cell];
+                let partner;
+                if (orient === 0) {
+                  partner = (port === 0) ? 3 : (port === 3) ? 0 : (port === 1) ? 2 : 1;
+                } else {
+                  partner = (port === 0) ? 1 : (port === 1) ? 0 : (port === 2) ? 3 : 2;
+                }
+                next = (cell << 2) | partner;
+                bInternal = false;
+              } else {
+                let nr = r, nc = c, nport = -1;
+                if (port === 0) { nr = r - 1; nport = 2; }
+                else if (port === 1) { nc = c + 1; nport = 3; }
+                else if (port === 2) { nr = r + 1; nport = 0; }
+                else { nc = c - 1; nport = 1; }
+
+                if (nr >= 0 && nr < N && nc >= 0 && nc < N) {
+                  next = ((nr * N + nc) << 2) | nport;
+                  bInternal = true;
+                }
+              }
+
+              if (next === -1 || visited[next]) break;
+              visited[next] = 1;
+              comp.push(next);
+              bcurr = next;
+            }
+          } else {
+            // Did not hit border -> closed loop!
+            const id = closedCount++;
+            for (let i = 0; i < comp.length; i++) {
+              isClosedArc[comp[i]] = 1;
+              loopIdOfPort[comp[i]] = id;
+            }
+          }
+        }
+
+        return { closedCount, isClosedArc, loopIdOfPort };
+      }
+
+      // Generate a deterministic 0-circle 6x6 board by randomized start + greedy cycle-breaking repair
+      function generateAcyclicGrid(rng) {
+        const g = new Uint8Array(CELLS);
+        for (let attempt = 0; attempt < 25; attempt++) {
+          for (let i = 0; i < CELLS; i++) {
+            g[i] = rng() < 0.5 ? 0 : 1;
+          }
+
+          for (let step = 0; step < 80; step++) {
+            const res = analyzeGrid(g);
+            if (res.closedCount === 0) return g;
+
+            // Collect cells touching at least one closed loop
+            const candidates = [];
+            for (let c = 0; c < CELLS; c++) {
+              const base = c << 2;
+              if (
+                res.isClosedArc[base] ||
+                res.isClosedArc[base + 1] ||
+                res.isClosedArc[base + 2] ||
+                res.isClosedArc[base + 3]
+              ) {
+                candidates.push(c);
+              }
+            }
+
+            // Pick a candidate flip that reduces closedCount (or random candidate if tied)
+            let bestCell = candidates[Math.floor(rng() * candidates.length)];
+            let bestCount = res.closedCount;
+            for (let i = 0; i < candidates.length; i++) {
+              const idx = candidates[i];
+              g[idx] ^= 1;
+              const cnt = analyzeGrid(g).closedCount;
+              g[idx] ^= 1;
+              if (cnt < bestCount) {
+                bestCount = cnt;
+                bestCell = idx;
+              }
+            }
+            g[bestCell] ^= 1;
+          }
+        }
+        return g;
+      }
+
+      // Lightweight beam search to compute a strong 10-flip Target score and hint sequence
+      function computeTarget(initialGrid) {
+        const BEAM_WIDTH = 40;
+        let beam = [{ g: initialGrid.slice(), flips: [], score: 0 }];
+        let best = beam[0];
+
+        const seen = new Set();
+        for (let depth = 0; depth < MAX_FLIPS; depth++) {
+          const next = [];
+          seen.clear();
+
+          for (let b = 0; b < beam.length; b++) {
+            const state = beam[b];
+            const last = state.flips.length ? state.flips[state.flips.length - 1] : -1;
+
+            for (let cell = 0; cell < CELLS; cell++) {
+              if (cell === last) continue;
+              const ng = state.g.slice();
+              ng[cell] ^= 1;
+
+              // Simple key to deduplicate identical states at same depth
+              let key = "";
+              for (let k = 0; k < CELLS; k++) key += ng[k];
+              if (seen.has(key)) continue;
+              seen.add(key);
+
+              const score = analyzeGrid(ng).closedCount;
+              const node = { g: ng, flips: state.flips.concat(cell), score };
+              next.push(node);
+              if (score > best.score) best = node;
+            }
+          }
+
+          next.sort((a, b) => b.score - a.score);
+          beam = next.slice(0, BEAM_WIDTH);
+        }
+
+        return best;
+      }
+
+      function generateBoard(customSeed) {
+        seed = (typeof customSeed === "number")
+          ? customSeed
+          : ((Math.floor(Math.random() * 900000) + 100000) >>> 0);
+        seedLabel.textContent = "Seed: #" + seed;
+
+        const rng = mulberry32(seed);
+        startGrid = generateAcyclicGrid(rng);
+        grid = startGrid.slice();
+        history = [];
+        lastFlipped = -1;
+        showTarget = false;
+        btnHint.textContent = "Show Target";
+
+        for (let i = 0; i < CELLS; i++) animAngles[i] = grid[i];
+
+        const bestPlan = computeTarget(startGrid);
+        targetScore = bestPlan.score;
+        targetFlips = bestPlan.flips;
+
+        updateHud();
+        render();
+      }
+
+      function updateHud() {
+        const res = analyzeGrid(grid);
+        const used = history.length;
+
+        if (res.closedCount > bestAllTime) {
+          bestAllTime = res.closedCount;
+          saveBest(bestAllTime);
+        }
+
+        hud.textContent =
+          "Circles: " + res.closedCount +
+          " \u00b7 Flips: " + used + "/" + MAX_FLIPS +
+          " \u00b7 Target: " + targetScore +
+          " \u00b7 Best: " + bestAllTime;
+
+        btnUndo.disabled = used === 0;
+        btnReset.disabled = used === 0;
+
+        if (used >= MAX_FLIPS) {
+          if (res.closedCount >= targetScore) {
+            info.textContent = "Run complete! You matched/beat the target with " + res.closedCount + " circles.";
+            info.style.color = "#50c878";
+          } else {
+            info.textContent = "Out of flips (" + res.closedCount + " circles). Undo, Reset, or try a New Board.";
+            info.style.color = "#facc15";
+          }
+        } else {
+          info.textContent = "Tap a tile to flip it 90\u00b0. (" + (MAX_FLIPS - used) + " flips left)";
+          info.style.color = "#9fb3c8";
+        }
+      }
+
+      const LOOP_COLORS = [
+        "#50c878", "#38bdf8", "#f472b6", "#facc15",
+        "#a78bfa", "#fb923c", "#2dd4bf", "#4ade80"
+      ];
+
+      function drawArc(cx, cy, radius, startA, endA, color, width) {
+        ctx.strokeStyle = color;
+        ctx.lineWidth = width;
+        ctx.lineCap = "round";
+        ctx.beginPath();
+        ctx.arc(cx, cy, radius, startA, endA);
+        ctx.stroke();
+      }
+
+      function render() {
+        const W = canvas.width;
+        const pad = 16;
+        const size = (W - pad * 2) / N;
+        const half = size / 2;
+
+        ctx.fillStyle = "#1b2838";
+        ctx.fillRect(0, 0, W, W);
+
+        const res = analyzeGrid(grid);
+
+        for (let r = 0; r < N; r++) {
+          for (let c = 0; c < N; c++) {
+            const idx = r * N + c;
+            const x = pad + c * size;
+            const y = pad + r * size;
+
+            // Subtle tile base
+            ctx.fillStyle = (idx === lastFlipped) ? "#26384e" : "#141923";
+            ctx.strokeStyle = (idx === lastFlipped) ? "#facc15" : "#243244";
+            ctx.lineWidth = (idx === lastFlipped) ? 2 : 1;
+            ctx.beginPath();
+            ctx.roundRect(x + 2, y + 2, size - 4, size - 4, 6);
+            ctx.fill();
+            ctx.stroke();
+
+            // Target hint dot if toggled on
+            if (showTarget && targetFlips.includes(idx)) {
+              ctx.fillStyle = "rgba(250, 204, 21, 0.22)";
+              ctx.beginPath();
+              ctx.roundRect(x + 3, y + 3, size - 6, size - 6, 5);
+              ctx.fill();
+              ctx.strokeStyle = "#facc15";
+              ctx.lineWidth = 1.5;
+              ctx.setLineDash([4, 3]);
+              ctx.stroke();
+              ctx.setLineDash([]);
+            }
+
+            // Compute arc colors from the two internal pairings
+            const base = idx << 2;
+            const orient = grid[idx];
+            const idA = orient === 0 ? res.loopIdOfPort[base] : res.loopIdOfPort[base];
+            const idB = orient === 0 ? res.loopIdOfPort[base + 1] : res.loopIdOfPort[base + 2];
+
+            const colA = idA >= 0 ? LOOP_COLORS[idA % LOOP_COLORS.length] : "#64748b";
+            const colB = idB >= 0 ? LOOP_COLORS[idB % LOOP_COLORS.length] : "#64748b";
+            const wA = idA >= 0 ? 7.5 : 5.5;
+            const wB = idB >= 0 ? 7.5 : 5.5;
+
+            // Draw with smooth 90-degree rotation interpolation around tile center
+            const t = animAngles[idx]; // 0 -> '/', 1 -> '\'
+            ctx.save();
+            ctx.translate(x + half, y + half);
+            // At t=0: draw '/' arcs; rotate clockwise toward t=1
+            const angleOffset = (t - orient) * (Math.PI / 2);
+            ctx.rotate(angleOffset);
+
+            if (orient === 0) {
+              // '/' : TL corner arc (Top-Left) & BR corner arc (Right-Bottom)
+              drawArc(-half, -half, half, 0, Math.PI / 2, colA, wA);
+              drawArc(half, half, half, Math.PI, Math.PI * 1.5, colB, wB);
+            } else {
+              // '\' : TR corner arc (Top-Right) & BL corner arc (Bottom-Left)
+              drawArc(half, -half, half, Math.PI / 2, Math.PI, colA, wA);
+              drawArc(-half, half, half, -Math.PI / 2, 0, colB, wB);
+            }
+            ctx.restore();
+          }
+        }
+      }
+
+      function stepAnimation() {
+        let moving = false;
+        for (let i = 0; i < CELLS; i++) {
+          const target = grid[i];
+          const diff = target - animAngles[i];
+          if (Math.abs(diff) > 0.01) {
+            animAngles[i] += diff * 0.35;
+            moving = true;
+          } else {
+            animAngles[i] = target;
+          }
+        }
+        render();
+        if (moving) {
+          rafId = requestAnimationFrame(stepAnimation);
+        } else {
+          rafId = 0;
+        }
+      }
+
+      function kickAnimation() {
+        if (!rafId) rafId = requestAnimationFrame(stepAnimation);
+      }
+
+      canvas.addEventListener("click", (ev) => {
+        if (history.length >= MAX_FLIPS) return;
+
+        const rect = canvas.getBoundingClientRect();
+        const x = (ev.clientX - rect.left) * (canvas.width / rect.width);
+        const y = (ev.clientY - rect.top) * (canvas.height / rect.height);
+        const pad = 16;
+        const size = (canvas.width - pad * 2) / N;
+
+        const c = Math.floor((x - pad) / size);
+        const r = Math.floor((y - pad) / size);
+        if (r < 0 || r >= N || c < 0 || c >= N) return;
+
+        const idx = r * N + c;
+        grid[idx] ^= 1;
+        history.push(idx);
+        lastFlipped = idx;
+
+        updateHud();
+        kickAnimation();
+      });
+
+      btnUndo.addEventListener("click", () => {
+        if (!history.length) return;
+        const idx = history.pop();
+        grid[idx] ^= 1;
+        lastFlipped = history.length ? history[history.length - 1] : -1;
+        updateHud();
+        kickAnimation();
+      });
+
+      btnReset.addEventListener("click", () => {
+        if (!history.length) return;
+        grid = startGrid.slice();
+        history = [];
+        lastFlipped = -1;
+        updateHud();
+        kickAnimation();
+      });
+
+      btnHint.addEventListener("click", () => {
+        showTarget = !showTarget;
+        btnHint.textContent = showTarget ? "Hide Target" : "Show Target";
+        render();
+      });
+
+      btnNew.addEventListener("click", () => generateBoard());
+
+      generateBoard();
+    })();
+  </script>
+</body>
+</html>
