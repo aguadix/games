@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <title>Truchet Circles · 6×6</title>
+  <title>Truchet Circles · 13-Circle Golf</title>
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; }
     html, body {
@@ -82,27 +82,27 @@
     <a href="../index.html">&larr; Games</a>
     <span id="seedLabel">Seed: #0</span>
   </div>
-  <div id="hud" class="hud">Circles: 0 &middot; Flips: 0/10 &middot; Target: 0 &middot; Best: 0</div>
-  <div id="info" class="info">Tap any tile to flip it 90&deg;. Form as many closed circles as you can in 10 flips.</div>
+  <div id="hud" class="hud">Circles: 0/13 &middot; Clicks: 0 &middot; Best: &mdash; &middot; Solved: 0</div>
+  <div id="info" class="info">Tap tiles to flip them 90&deg;. Reach 13 closed circles in as few clicks as possible.</div>
   <canvas id="board" width="480" height="480"></canvas>
   <div class="controls">
     <button id="btnUndo" type="button">Undo</button>
     <button id="btnReset" type="button">Reset</button>
-    <button id="btnHint" type="button">Show Target</button>
     <button id="btnNew" class="btn-primary" type="button">New Board</button>
   </div>
 
   <script>
     (function () {
       const N = 6;
-      const MAX_FLIPS = 10;
       const CELLS = N * N;
-      const BEST_KEY = "aguadix_truchet_6x6_best_v1";
+      const GOAL = 13;
+      const BEST_KEY = "aguadix_truchet_6x6_golf13_best_v1";
+      const SOLVED_KEY = "aguadix_truchet_6x6_golf13_solved_v1";
 
       // Each cell (r, c) has 4 edge midpoints (ports):
       // 0: Top, 1: Right, 2: Bottom, 3: Left
-      // Orientation 0 ('/'): pairs (0, 3) and (1, 2)  -> arcs around TL and BR corners
-      // Orientation 1 ('\'): pairs (0, 1) and (2, 3)  -> arcs around TR and BL corners
+      // Orientation 0 ('/'): pairs (0, 3) and (1, 2)
+      // Orientation 1 ('\'): pairs (0, 1) and (2, 3)
 
       const canvas = document.getElementById("board");
       const ctx = canvas.getContext("2d");
@@ -112,32 +112,31 @@
 
       const btnUndo = document.getElementById("btnUndo");
       const btnReset = document.getElementById("btnReset");
-      const btnHint = document.getElementById("btnHint");
       const btnNew = document.getElementById("btnNew");
 
       let seed = 0;
       let startGrid = new Uint8Array(CELLS);
       let grid = new Uint8Array(CELLS);
-      let history = [];          // array of cell indices flipped
+      let history = [];
       let lastFlipped = -1;
-      let bestAllTime = loadBest();
-      let targetScore = 0;
-      let targetFlips = [];      // sequence of cell indices from beam search
-      let showTarget = false;
+      let solvedCount = loadInt(SOLVED_KEY);
+      let bestClicks = loadInt(BEST_KEY); // 0 means none yet
+      let roundSolved = false;
+      let prevCircles = 0;
 
-      // Visual animation state per tile (0..1 transition toward grid[i])
+      // Visual animation state per tile
       let animAngles = new Float32Array(CELLS);
       let rafId = 0;
 
-      function loadBest() {
+      function loadInt(key) {
         try {
-          const v = Number(localStorage.getItem(BEST_KEY) || 0);
+          const v = Number(localStorage.getItem(key) || 0);
           return Number.isFinite(v) && v > 0 ? Math.floor(v) : 0;
         } catch (_) { return 0; }
       }
 
-      function saveBest(v) {
-        try { localStorage.setItem(BEST_KEY, String(v)); } catch (_) {}
+      function saveInt(key, val) {
+        try { localStorage.setItem(key, String(val)); } catch (_) {}
       }
 
       function mulberry32(a) {
@@ -150,13 +149,9 @@
         };
       }
 
-      // Port ID mapping: 0..(CELLS*4 - 1)
-      // Inside a cell, every port connects to one partner port inside the cell,
-      // and to one neighbor port across the shared cell edge (or boundary if outside).
       function analyzeGrid(g) {
         const totalPorts = CELLS * 4;
         const visited = new Uint8Array(totalPorts);
-        const isClosedArc = new Uint8Array(totalPorts); // marks ports belonging to closed loops
         const loopIdOfPort = new Int16Array(totalPorts);
         loopIdOfPort.fill(-1);
 
@@ -168,7 +163,6 @@
           const comp = [];
           let hitBorder = false;
 
-          // Trace in both directions from start using an explicit walk
           let curr = start;
           let useInternal = true;
           while (curr !== -1 && !visited[curr]) {
@@ -184,16 +178,13 @@
               const orient = g[cell];
               let partner;
               if (orient === 0) {
-                // '/' : 0<->3, 1<->2
                 partner = (port === 0) ? 3 : (port === 3) ? 0 : (port === 1) ? 2 : 1;
               } else {
-                // '\' : 0<->1, 2<->3
                 partner = (port === 0) ? 1 : (port === 1) ? 0 : (port === 2) ? 3 : 2;
               }
               curr = (cell << 2) | partner;
               useInternal = false;
             } else {
-              // Step across edge to adjacent cell
               let nr = r, nc = c, nport = -1;
               if (port === 0) { nr = r - 1; nport = 2; }
               else if (port === 1) { nc = c + 1; nport = 3; }
@@ -210,7 +201,6 @@
             }
           }
 
-          // If we started in the middle of an open path, walk backwards too
           if (hitBorder) {
             let bcurr = start;
             let bInternal = false;
@@ -250,101 +240,14 @@
               bcurr = next;
             }
           } else {
-            // Did not hit border -> closed loop!
             const id = closedCount++;
             for (let i = 0; i < comp.length; i++) {
-              isClosedArc[comp[i]] = 1;
               loopIdOfPort[comp[i]] = id;
             }
           }
         }
 
-        return { closedCount, isClosedArc, loopIdOfPort };
-      }
-
-      // Generate a deterministic 0-circle 6x6 board by randomized start + greedy cycle-breaking repair
-      function generateAcyclicGrid(rng) {
-        const g = new Uint8Array(CELLS);
-        for (let attempt = 0; attempt < 25; attempt++) {
-          for (let i = 0; i < CELLS; i++) {
-            g[i] = rng() < 0.5 ? 0 : 1;
-          }
-
-          for (let step = 0; step < 80; step++) {
-            const res = analyzeGrid(g);
-            if (res.closedCount === 0) return g;
-
-            // Collect cells touching at least one closed loop
-            const candidates = [];
-            for (let c = 0; c < CELLS; c++) {
-              const base = c << 2;
-              if (
-                res.isClosedArc[base] ||
-                res.isClosedArc[base + 1] ||
-                res.isClosedArc[base + 2] ||
-                res.isClosedArc[base + 3]
-              ) {
-                candidates.push(c);
-              }
-            }
-
-            // Pick a candidate flip that reduces closedCount (or random candidate if tied)
-            let bestCell = candidates[Math.floor(rng() * candidates.length)];
-            let bestCount = res.closedCount;
-            for (let i = 0; i < candidates.length; i++) {
-              const idx = candidates[i];
-              g[idx] ^= 1;
-              const cnt = analyzeGrid(g).closedCount;
-              g[idx] ^= 1;
-              if (cnt < bestCount) {
-                bestCount = cnt;
-                bestCell = idx;
-              }
-            }
-            g[bestCell] ^= 1;
-          }
-        }
-        return g;
-      }
-
-      // Lightweight beam search to compute a strong 10-flip Target score and hint sequence
-      function computeTarget(initialGrid) {
-        const BEAM_WIDTH = 40;
-        let beam = [{ g: initialGrid.slice(), flips: [], score: 0 }];
-        let best = beam[0];
-
-        const seen = new Set();
-        for (let depth = 0; depth < MAX_FLIPS; depth++) {
-          const next = [];
-          seen.clear();
-
-          for (let b = 0; b < beam.length; b++) {
-            const state = beam[b];
-            const last = state.flips.length ? state.flips[state.flips.length - 1] : -1;
-
-            for (let cell = 0; cell < CELLS; cell++) {
-              if (cell === last) continue;
-              const ng = state.g.slice();
-              ng[cell] ^= 1;
-
-              // Simple key to deduplicate identical states at same depth
-              let key = "";
-              for (let k = 0; k < CELLS; k++) key += ng[k];
-              if (seen.has(key)) continue;
-              seen.add(key);
-
-              const score = analyzeGrid(ng).closedCount;
-              const node = { g: ng, flips: state.flips.concat(cell), score };
-              next.push(node);
-              if (score > best.score) best = node;
-            }
-          }
-
-          next.sort((a, b) => b.score - a.score);
-          beam = next.slice(0, BEAM_WIDTH);
-        }
-
-        return best;
+        return { closedCount, loopIdOfPort };
       }
 
       function generateBoard(customSeed) {
@@ -354,53 +257,56 @@
         seedLabel.textContent = "Seed: #" + seed;
 
         const rng = mulberry32(seed);
-        startGrid = generateAcyclicGrid(rng);
+        startGrid = new Uint8Array(CELLS);
+        for (let i = 0; i < CELLS; i++) {
+          startGrid[i] = rng() < 0.5 ? 0 : 1;
+        }
+
         grid = startGrid.slice();
         history = [];
         lastFlipped = -1;
-        showTarget = false;
-        btnHint.textContent = "Show Target";
-
+        roundSolved = false;
         for (let i = 0; i < CELLS; i++) animAngles[i] = grid[i];
 
-        const bestPlan = computeTarget(startGrid);
-        targetScore = bestPlan.score;
-        targetFlips = bestPlan.flips;
+        const res = analyzeGrid(grid);
+        prevCircles = res.closedCount;
+
+        info.textContent = "Started with " + res.closedCount + " circles. Reach " + GOAL + " in minimum clicks.";
+        info.style.color = "#9fb3c8";
 
         updateHud();
         render();
       }
 
-      function updateHud() {
+      function updateHud(deltaMsg) {
         const res = analyzeGrid(grid);
-        const used = history.length;
+        const clicks = history.length;
 
-        if (res.closedCount > bestAllTime) {
-          bestAllTime = res.closedCount;
-          saveBest(bestAllTime);
-        }
-
-        hud.textContent =
-          "Circles: " + res.closedCount +
-          " \u00b7 Flips: " + used + "/" + MAX_FLIPS +
-          " \u00b7 Target: " + targetScore +
-          " \u00b7 Best: " + bestAllTime;
-
-        btnUndo.disabled = used === 0;
-        btnReset.disabled = used === 0;
-
-        if (used >= MAX_FLIPS) {
-          if (res.closedCount >= targetScore) {
-            info.textContent = "Run complete! You matched/beat the target with " + res.closedCount + " circles.";
-            info.style.color = "#50c878";
-          } else {
-            info.textContent = "Out of flips (" + res.closedCount + " circles). Undo, Reset, or try a New Board.";
-            info.style.color = "#facc15";
+        if (res.closedCount >= GOAL && !roundSolved) {
+          roundSolved = true;
+          solvedCount++;
+          saveInt(SOLVED_KEY, solvedCount);
+          if (bestClicks === 0 || clicks < bestClicks) {
+            bestClicks = clicks;
+            saveInt(BEST_KEY, bestClicks);
           }
-        } else {
-          info.textContent = "Tap a tile to flip it 90\u00b0. (" + (MAX_FLIPS - used) + " flips left)";
+          info.textContent = "Goal reached! " + res.closedCount + " circles in " + clicks + " clicks.";
+          info.style.color = "#50c878";
+        } else if (deltaMsg) {
+          info.textContent = deltaMsg;
           info.style.color = "#9fb3c8";
         }
+
+        const bestText = bestClicks > 0 ? bestClicks : "\u2014";
+        hud.textContent =
+          "Circles: " + res.closedCount + "/" + GOAL +
+          " \u00b7 Clicks: " + clicks +
+          " \u00b7 Best: " + bestText +
+          " \u00b7 Solved: " + solvedCount;
+
+        btnUndo.disabled = clicks === 0;
+        btnReset.disabled = clicks === 0;
+        prevCircles = res.closedCount;
       }
 
       const LOOP_COLORS = [
@@ -434,7 +340,6 @@
             const x = pad + c * size;
             const y = pad + r * size;
 
-            // Subtle tile base
             ctx.fillStyle = (idx === lastFlipped) ? "#26384e" : "#141923";
             ctx.strokeStyle = (idx === lastFlipped) ? "#facc15" : "#243244";
             ctx.lineWidth = (idx === lastFlipped) ? 2 : 1;
@@ -443,23 +348,9 @@
             ctx.fill();
             ctx.stroke();
 
-            // Target hint dot if toggled on
-            if (showTarget && targetFlips.includes(idx)) {
-              ctx.fillStyle = "rgba(250, 204, 21, 0.22)";
-              ctx.beginPath();
-              ctx.roundRect(x + 3, y + 3, size - 6, size - 6, 5);
-              ctx.fill();
-              ctx.strokeStyle = "#facc15";
-              ctx.lineWidth = 1.5;
-              ctx.setLineDash([4, 3]);
-              ctx.stroke();
-              ctx.setLineDash([]);
-            }
-
-            // Compute arc colors from the two internal pairings
             const base = idx << 2;
             const orient = grid[idx];
-            const idA = orient === 0 ? res.loopIdOfPort[base] : res.loopIdOfPort[base];
+            const idA = res.loopIdOfPort[base];
             const idB = orient === 0 ? res.loopIdOfPort[base + 1] : res.loopIdOfPort[base + 2];
 
             const colA = idA >= 0 ? LOOP_COLORS[idA % LOOP_COLORS.length] : "#64748b";
@@ -467,20 +358,16 @@
             const wA = idA >= 0 ? 7.5 : 5.5;
             const wB = idB >= 0 ? 7.5 : 5.5;
 
-            // Draw with smooth 90-degree rotation interpolation around tile center
-            const t = animAngles[idx]; // 0 -> '/', 1 -> '\'
+            const t = animAngles[idx];
             ctx.save();
             ctx.translate(x + half, y + half);
-            // At t=0: draw '/' arcs; rotate clockwise toward t=1
             const angleOffset = (t - orient) * (Math.PI / 2);
             ctx.rotate(angleOffset);
 
             if (orient === 0) {
-              // '/' : TL corner arc (Top-Left) & BR corner arc (Right-Bottom)
               drawArc(-half, -half, half, 0, Math.PI / 2, colA, wA);
               drawArc(half, half, half, Math.PI, Math.PI * 1.5, colB, wB);
             } else {
-              // '\' : TR corner arc (Top-Right) & BL corner arc (Bottom-Left)
               drawArc(half, -half, half, Math.PI / 2, Math.PI, colA, wA);
               drawArc(-half, half, half, -Math.PI / 2, 0, colB, wB);
             }
@@ -514,7 +401,7 @@
       }
 
       canvas.addEventListener("click", (ev) => {
-        if (history.length >= MAX_FLIPS) return;
+        if (roundSolved) return;
 
         const rect = canvas.getBoundingClientRect();
         const x = (ev.clientX - rect.left) * (canvas.width / rect.width);
@@ -531,7 +418,14 @@
         history.push(idx);
         lastFlipped = idx;
 
-        updateHud();
+        const nextCount = analyzeGrid(grid).closedCount;
+        const diff = nextCount - prevCircles;
+        const sign = diff > 0 ? "+" : "";
+        const msg = diff === 0
+          ? "No net change (" + nextCount + " circles)."
+          : "Last flip: " + sign + diff + " circle" + (Math.abs(diff) === 1 ? "" : "s") + " (" + nextCount + "/" + GOAL + ").";
+
+        updateHud(msg);
         kickAnimation();
       });
 
@@ -540,7 +434,9 @@
         const idx = history.pop();
         grid[idx] ^= 1;
         lastFlipped = history.length ? history[history.length - 1] : -1;
-        updateHud();
+        roundSolved = false;
+        const nextCount = analyzeGrid(grid).closedCount;
+        updateHud("Undid last flip (" + nextCount + "/" + GOAL + ").");
         kickAnimation();
       });
 
@@ -549,14 +445,10 @@
         grid = startGrid.slice();
         history = [];
         lastFlipped = -1;
-        updateHud();
+        roundSolved = false;
+        const nextCount = analyzeGrid(grid).closedCount;
+        updateHud("Reset to start (" + nextCount + "/" + GOAL + ").");
         kickAnimation();
-      });
-
-      btnHint.addEventListener("click", () => {
-        showTarget = !showTarget;
-        btnHint.textContent = showTarget ? "Hide Target" : "Show Target";
-        render();
       });
 
       btnNew.addEventListener("click", () => generateBoard());
