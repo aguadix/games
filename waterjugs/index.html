@@ -104,14 +104,14 @@
     <a href="../index.html">&larr; Games</a>
     <span id="seedLabel">Seed: #0</span>
   </div>
-  <div id="hud" class="hud">Moves: 0/10 &middot; Par: 7 &middot; Best: 0 &middot; Solved: 0</div>
+  <div id="hud" class="hud">Moves: 0/10 &middot; Solved: 0</div>
   <div class="goal-card">
     <div>
       <div class="goal-label">Target Volume</div>
       <div id="goalVal" class="goal-val">4 L</div>
     </div>
     <div style="text-align:right;">
-      <div class="goal-label">Shortest Moves</div>
+      <div class="goal-label">PAR</div>
       <div id="shortestVal" class="goal-val" style="color:#e6edf3;">7</div>
     </div>
   </div>
@@ -307,7 +307,7 @@
             bestScore = score;
             saveInt(BEST_KEY, bestScore);
           }
-          info.textContent = "Solved in " + moves + " pours (Par " + par + ")! Score: " + score + ".";
+          info.textContent = "Solved in " + moves + " pours";
           info.style.color = "#50c878";
         } else if (!hitGoal && moves >= MAX_MOVES) {
           info.textContent = "Move limit (10) reached. Tap Undo or Reset.";
@@ -316,8 +316,6 @@
 
         hud.textContent =
           "Moves: " + moves + "/" + MAX_MOVES +
-          " \u00b7 Par: " + par +
-          " \u00b7 Best: " + bestScore +
           " \u00b7 Solved: " + solvedCount;
 
         btnUndo.disabled = moves === 0;
