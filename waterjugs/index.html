@@ -111,8 +111,8 @@
       <div id="goalVal" class="goal-val">4 L</div>
     </div>
     <div style="text-align:right;">
-      <div class="goal-label">Max Moves</div>
-      <div class="goal-val" style="color:#e6edf3;">10</div>
+      <div class="goal-label">Shortest Moves</div>
+      <div id="shortestVal" class="goal-val" style="color:#e6edf3;">7</div>
     </div>
   </div>
   <div id="info" class="info">Tap a jug to select source, then tap another jug to pour.</div>
@@ -135,6 +135,7 @@
       const seedLabel = document.getElementById("seedLabel");
       const hud = document.getElementById("hud");
       const goalVal = document.getElementById("goalVal");
+      const shortestVal = document.getElementById("shortestVal");
       const info = document.getElementById("info");
 
       const btnUndo = document.getElementById("btnUndo");
@@ -294,6 +295,7 @@
 
         goalVal.textContent = goal + " L";
         goalVal.classList.toggle("done", hitGoal);
+        shortestVal.textContent = String(par);
 
         if (hitGoal && !roundSolved) {
           roundSolved = true;
@@ -349,7 +351,6 @@
 
           jugRects.push({ x: x - 8, y: y - 16, w: w + 16, h: h + 60, idx: i });
 
-          // Outer vessel card
           ctx.fillStyle = isSel ? "#25384f" : "#141923";
           ctx.strokeStyle = isGoalMatch ? "#50c878" : (isSel ? "#facc15" : "#475569");
           ctx.lineWidth = (isSel || isGoalMatch) ? 3 : 2;
@@ -357,7 +358,6 @@
           ctx.roundRect(x, y, w, h, 10);
           ctx.fill();
 
-          // Liquid fill
           if (fillH > 0) {
             ctx.save();
             ctx.beginPath();
@@ -372,7 +372,6 @@
 
           ctx.stroke();
 
-          // Volume & capacity labels
           ctx.textAlign = "center";
           ctx.fillStyle = "#ffffff";
           ctx.font = "800 24px sans-serif";
