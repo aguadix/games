@@ -1,0 +1,624 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>Cereal Field LP · 25 ha</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 100%;
+      min-height: 100svh;
+      background: #141923;
+      color: #e6edf3;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      padding: max(12px, env(safe-area-inset-top)) 12px max(18px, env(safe-area-inset-bottom));
+      gap: 10px;
+    }
+    .topbar {
+      width: 100%;
+      max-width: 500px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 0.85rem;
+      color: #9fb3c8;
+    }
+    .topbar a { color: #9fb3c8; text-decoration: none; }
+    .goal-card {
+      width: 100%;
+      max-width: 500px;
+      background: #1b2838;
+      border-radius: 12px;
+      padding: 10px 14px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      font-variant-numeric: tabular-nums;
+    }
+    .goal-label {
+      font-size: 0.72rem;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: #9fb3c8;
+    }
+    .goal-val {
+      font-size: 1.35rem;
+      font-weight: 800;
+      color: #facc15;
+    }
+    .goal-val.done { color: #50c878; }
+    .hud {
+      font-size: 0.9rem;
+      font-weight: 700;
+      text-align: center;
+      max-width: 500px;
+      font-variant-numeric: tabular-nums;
+    }
+    .info {
+      font-size: 0.84rem;
+      color: #9fb3c8;
+      text-align: center;
+      max-width: 500px;
+      min-height: 1.3em;
+    }
+    .resources {
+      width: 100%;
+      max-width: 500px;
+      background: #1b2838;
+      border-radius: 12px;
+      padding: 10px 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .res-row {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+    .res-head {
+      display: flex;
+      justify-content: space-between;
+      font-size: 0.8rem;
+      font-weight: 700;
+      font-variant-numeric: tabular-nums;
+    }
+    .bar-bg {
+      height: 8px;
+      background: #141923;
+      border-radius: 999px;
+      overflow: hidden;
+    }
+    .bar-fill {
+      height: 100%;
+      border-radius: 999px;
+      transition: width 0.15s ease, background-color 0.15s ease;
+    }
+    .palette {
+      width: 100%;
+      max-width: 500px;
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 6px;
+    }
+    .chip {
+      border: 2px solid #2b3648;
+      border-radius: 10px;
+      background: #1b2838;
+      color: #e6edf3;
+      padding: 8px 6px;
+      text-align: left;
+      cursor: pointer;
+      touch-action: manipulation;
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      font-variant-numeric: tabular-nums;
+    }
+    .chip.active {
+      border-color: #facc15;
+      background: #233349;
+    }
+    .chip-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-weight: 800;
+      font-size: 0.82rem;
+    }
+    .swatch {
+      width: 11px;
+      height: 11px;
+      border-radius: 3px;
+      display: inline-block;
+    }
+    .chip-stats {
+      font-size: 0.69rem;
+      color: #9fb3c8;
+      line-height: 1.25;
+    }
+    .chip-count {
+      margin-top: 2px;
+      font-size: 0.78rem;
+      font-weight: 800;
+      color: #e6edf3;
+    }
+    canvas {
+      background: #1b2838;
+      border-radius: 12px;
+      display: block;
+      width: 100%;
+      max-width: 440px;
+      aspect-ratio: 1 / 1;
+      touch-action: manipulation;
+      -webkit-tap-highlight-color: transparent;
+      cursor: pointer;
+    }
+    .controls {
+      display: flex;
+      gap: 8px;
+      width: 100%;
+      max-width: 500px;
+    }
+    button.ctrl {
+      flex: 1 1 0;
+      border: none;
+      border-radius: 8px;
+      padding: 11px 8px;
+      font-weight: 700;
+      font-size: 0.88rem;
+      background: #2b3648;
+      color: #ffffff;
+      cursor: pointer;
+      touch-action: manipulation;
+    }
+    button.ctrl:active { opacity: 0.85; }
+    button.ctrl:disabled { opacity: 0.45; cursor: not-allowed; }
+    .btn-primary { background: #2563eb; }
+    .btn-check { background: #16a34a; }
+    .opt-note {
+      width: 100%;
+      max-width: 500px;
+      font-size: 0.8rem;
+      color: #9fb3c8;
+      text-align: center;
+      min-height: 1.2em;
+      font-variant-numeric: tabular-nums;
+    }
+  </style>
+</head>
+<body>
+  <div class="topbar">
+    <a href="../index.html">&larr; Games</a>
+    <span id="seedLabel">Seed: #0</span>
+  </div>
+
+  <div class="goal-card">
+    <div>
+      <div class="goal-label">Goal (Max Profit)</div>
+      <div id="goalProfit" class="goal-val">€0</div>
+    </div>
+    <div style="text-align:right;">
+      <div class="goal-label">Current Profit</div>
+      <div id="curProfit" class="goal-val" style="color:#e6edf3;">€0</div>
+    </div>
+  </div>
+
+  <div id="hud" class="hud">Score: 0/1000 &middot; Best: 0 &middot; Solved: 0</div>
+
+  <div class="resources">
+    <div class="res-row">
+      <div class="res-head"><span>Land (ha)</span><span id="landTxt">0 / 25</span></div>
+      <div class="bar-bg"><div id="landBar" class="bar-fill" style="width:0%;background:#d6b26f;"></div></div>
+    </div>
+    <div class="res-row">
+      <div class="res-head"><span>Water</span><span id="waterTxt">0 / 0</span></div>
+      <div class="bar-bg"><div id="waterBar" class="bar-fill" style="width:0%;background:#0ea5e9;"></div></div>
+    </div>
+    <div class="res-row">
+      <div class="res-head"><span>Manpower</span><span id="laborTxt">0 / 0</span></div>
+      <div class="bar-bg"><div id="laborBar" class="bar-fill" style="width:0%;background:#a78bfa;"></div></div>
+    </div>
+  </div>
+
+  <div id="palette" class="palette"></div>
+
+  <div id="info" class="info">Tap a cereal above, then tap parcels on the 5&times;5 field (1 ha each).</div>
+  <canvas id="board" width="440" height="440"></canvas>
+  <div id="optNote" class="opt-note"></div>
+
+  <div class="controls">
+    <button id="btnUndo" class="ctrl" type="button">Undo</button>
+    <button id="btnReset" class="ctrl" type="button">Reset</button>
+    <button id="btnOpt" class="ctrl btn-check" type="button">Reveal Opt</button>
+    <button id="btnNew" class="ctrl btn-primary" type="button">New Board</button>
+  </div>
+
+  <script>
+    (function () {
+      const N = 5;
+      const LAND_MAX = N * N; // 25 ha
+      const BEST_KEY = "aguadix_cereal_lp_25ha_best_v1";
+      const SOLVED_KEY = "aguadix_cereal_lp_25ha_solved_v1";
+
+      // Cereal-inspired yellows, oranges, and browns
+      const CROPS = [
+        { name: "Wheat",  code: "WHT", color: "#facc15", profit: 0, water: 0, labor: 0 }, // golden yellow
+        { name: "Barley", code: "BRL", color: "#d9a05b", profit: 0, water: 0, labor: 0 }, // light tan / straw
+        { name: "Maize",  code: "MZE", color: "#f97316", profit: 0, water: 0, labor: 0 }, // warm harvest orange
+        { name: "Oats",   code: "OAT", color: "#a16207", profit: 0, water: 0, labor: 0 }  // toasted brown
+      ];
+
+      const canvas = document.getElementById("board");
+      const ctx = canvas.getContext("2d");
+      const seedLabel = document.getElementById("seedLabel");
+      const goalProfitEl = document.getElementById("goalProfit");
+      const curProfitEl = document.getElementById("curProfit");
+      const hud = document.getElementById("hud");
+      const info = document.getElementById("info");
+      const optNote = document.getElementById("optNote");
+
+      const landTxt = document.getElementById("landTxt");
+      const waterTxt = document.getElementById("waterTxt");
+      const laborTxt = document.getElementById("laborTxt");
+      const landBar = document.getElementById("landBar");
+      const waterBar = document.getElementById("waterBar");
+      const laborBar = document.getElementById("laborBar");
+
+      const paletteEl = document.getElementById("palette");
+
+      const btnUndo = document.getElementById("btnUndo");
+      const btnReset = document.getElementById("btnReset");
+      const btnOpt = document.getElementById("btnOpt");
+      const btnNew = document.getElementById("btnNew");
+
+      let seed = 0;
+      let waterMax = 100;
+      let laborMax = 100;
+      let optProfit = 0;
+      let optMix = [0, 0, 0, 0];
+
+      // -1 = empty parcel, 0..3 = crop index
+      let grid = new Int8Array(LAND_MAX).fill(-1);
+      let history = [];
+      let activeCrop = 0;
+      let solvedCount = loadInt(SOLVED_KEY);
+      let bestScore = loadInt(BEST_KEY);
+      let roundAwarded = false;
+      let revealed = false;
+
+      function loadInt(key) {
+        try {
+          const v = Number(localStorage.getItem(key) || 0);
+          return Number.isFinite(v) && v > 0 ? Math.floor(v) : 0;
+        } catch (_) { return 0; }
+      }
+
+      function saveInt(key, val) {
+        try { localStorage.setItem(key, String(val)); } catch (_) {}
+      }
+
+      function mulberry32(a) {
+        let t = a >>> 0;
+        return function () {
+          t += 0x6D2B79F5;
+          let r = Math.imul(t ^ (t >>> 15), 1 | t);
+          r ^= r + Math.imul(r ^ (r >>> 7), 61 | r);
+          return ((r ^ (r >>> 14)) >>> 0) / 4294967296;
+        };
+      }
+
+      function solveExactIP(crops, wMax, lMax) {
+        let bestP = -1;
+        let bestX = [0, 0, 0, 0];
+
+        const [c0, c1, c2, c3] = crops;
+        const max0 = Math.min(LAND_MAX, Math.floor(wMax / c0.water), Math.floor(lMax / c0.labor));
+
+        for (let x0 = 0; x0 <= max0; x0++) {
+          const rL0 = LAND_MAX - x0;
+          const rW0 = wMax - x0 * c0.water;
+          const rM0 = lMax - x0 * c0.labor;
+          const p0 = x0 * c0.profit;
+
+          const max1 = Math.min(rL0, Math.floor(rW0 / c1.water), Math.floor(rM0 / c1.labor));
+          for (let x1 = 0; x1 <= max1; x1++) {
+            const rL1 = rL0 - x1;
+            const rW1 = rW0 - x1 * c1.water;
+            const rM1 = rM0 - x1 * c1.labor;
+            const p1 = p0 + x1 * c1.profit;
+
+            const max2 = Math.min(rL1, Math.floor(rW1 / c2.water), Math.floor(rM1 / c2.labor));
+            for (let x2 = 0; x2 <= max2; x2++) {
+              const rL2 = rL1 - x2;
+              const rW2 = rW1 - x2 * c2.water;
+              const rM2 = rM1 - x2 * c2.labor;
+
+              const x3 = Math.min(rL2, Math.floor(rW2 / c3.water), Math.floor(rM2 / c3.labor));
+              const totalP = p1 + x2 * c2.profit + x3 * c3.profit;
+              if (totalP > bestP) {
+                bestP = totalP;
+                bestX = [x0, x1, x2, x3];
+              }
+            }
+          }
+        }
+        return { profit: bestP, mix: bestX };
+      }
+
+      function generateBoard(customSeed) {
+        seed = (typeof customSeed === "number")
+          ? customSeed
+          : ((Math.floor(Math.random() * 900000) + 100000) >>> 0);
+        seedLabel.textContent = "Seed: #" + seed;
+
+        const rng = mulberry32(seed);
+        let accepted = false;
+
+        for (let attempt = 0; attempt < 250; attempt++) {
+          CROPS[0].profit = 110 + Math.floor(rng() * 50);
+          CROPS[0].water  = 4 + Math.floor(rng() * 2);
+          CROPS[0].labor  = 4 + Math.floor(rng() * 2);
+
+          CROPS[1].profit = 85 + Math.floor(rng() * 45);
+          CROPS[1].water  = 2 + Math.floor(rng() * 2);
+          CROPS[1].labor  = 3 + Math.floor(rng() * 3);
+
+          CROPS[2].profit = 165 + Math.floor(rng() * 75);
+          CROPS[2].water  = 6 + Math.floor(rng() * 3);
+          CROPS[2].labor  = 6 + Math.floor(rng() * 3);
+
+          CROPS[3].profit = 80 + Math.floor(rng() * 45);
+          CROPS[3].water  = 3 + Math.floor(rng() * 3);
+          CROPS[3].labor  = 2 + Math.floor(rng() * 2);
+
+          const wMax = 80 + Math.floor(rng() * 65);
+          const lMax = 80 + Math.floor(rng() * 65);
+          const sol = solveExactIP(CROPS, wMax, lMax);
+          const usedCrops = sol.mix.filter((v) => v > 0).length;
+
+          if (usedCrops >= 2 && sol.profit > 0) {
+            waterMax = wMax;
+            laborMax = lMax;
+            optProfit = sol.profit;
+            optMix = sol.mix;
+            accepted = true;
+            break;
+          }
+        }
+
+        if (!accepted) {
+          CROPS[0].profit = 120; CROPS[0].water = 4; CROPS[0].labor = 4;
+          CROPS[1].profit = 95;  CROPS[1].water = 2; CROPS[1].labor = 4;
+          CROPS[2].profit = 190; CROPS[2].water = 7; CROPS[2].labor = 7;
+          CROPS[3].profit = 90;  CROPS[3].water = 4; CROPS[3].labor = 2;
+          waterMax = 110;
+          laborMax = 105;
+          const sol = solveExactIP(CROPS, waterMax, laborMax);
+          optProfit = sol.profit;
+          optMix = sol.mix;
+        }
+
+        grid.fill(-1);
+        history = [];
+        roundAwarded = false;
+        revealed = false;
+        optNote.textContent = "";
+        info.textContent = "Tap a cereal above, then tap parcels on the 5\u00d75 field (1 ha each).";
+        info.style.color = "#9fb3c8";
+
+        buildPalette();
+        updateUI();
+        render();
+      }
+
+      function getCountsAndTotals() {
+        const counts = [0, 0, 0, 0];
+        for (let i = 0; i < LAND_MAX; i++) {
+          if (grid[i] >= 0) counts[grid[i]]++;
+        }
+        let land = 0, water = 0, labor = 0, profit = 0;
+        for (let c = 0; c < 4; c++) {
+          land += counts[c];
+          water += counts[c] * CROPS[c].water;
+          labor += counts[c] * CROPS[c].labor;
+          profit += counts[c] * CROPS[c].profit;
+        }
+        return { counts, land, water, labor, profit };
+      }
+
+      function buildPalette() {
+        paletteEl.innerHTML = "";
+
+        CROPS.forEach((crop, idx) => {
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.className = "chip" + (idx === activeCrop ? " active" : "");
+          btn.innerHTML =
+            '<div class="chip-top"><span>' + crop.code + '</span><span class="swatch" style="background:' + crop.color + '"></span></div>' +
+            '<div class="chip-stats">€' + crop.profit + '<br>W:' + crop.water + ' M:' + crop.labor + '</div>' +
+            '<div class="chip-count" id="cnt' + idx + '">0 ha</div>';
+          btn.addEventListener("click", () => {
+            activeCrop = idx;
+            document.querySelectorAll(".chip").forEach((el, i) => {
+              el.classList.toggle("active", i === activeCrop);
+            });
+          });
+          paletteEl.appendChild(btn);
+        });
+      }
+
+      function pushHistory() {
+        history.push(grid.slice());
+      }
+
+      function updateBar(fillEl, val, max, normalColor) {
+        const pct = max > 0 ? Math.min(100, (val / max) * 100) : 0;
+        fillEl.style.width = pct + "%";
+        fillEl.style.backgroundColor = val > max ? "#ef4444" : (val === max ? "#50c878" : normalColor);
+      }
+
+      function updateUI() {
+        const { counts, land, water, labor, profit } = getCountsAndTotals();
+        const overW = water > waterMax;
+        const overL = labor > laborMax;
+        const feasible = !overW && !overL;
+        const score = feasible && optProfit > 0 ? Math.round((1000 * profit) / optProfit) : 0;
+
+        goalProfitEl.textContent = "€" + optProfit;
+        curProfitEl.textContent = "€" + profit;
+        curProfitEl.classList.toggle("done", feasible && profit === optProfit);
+        curProfitEl.style.color = !feasible ? "#f87171" : (profit === optProfit ? "#50c878" : "#e6edf3");
+
+        for (let i = 0; i < 4; i++) {
+          const el = document.getElementById("cnt" + i);
+          if (el) el.textContent = counts[i] + " ha";
+        }
+
+        landTxt.textContent = land + " / " + LAND_MAX;
+        waterTxt.textContent = water + " / " + waterMax + (overW ? " (OVER)" : "");
+        laborTxt.textContent = labor + " / " + laborMax + (overL ? " (OVER)" : "");
+
+        waterTxt.style.color = overW ? "#f87171" : "#e6edf3";
+        laborTxt.style.color = overL ? "#f87171" : "#e6edf3";
+
+        updateBar(landBar, land, LAND_MAX, "#d6b26f");
+        updateBar(waterBar, water, waterMax, "#0ea5e9");
+        updateBar(laborBar, labor, laborMax, "#a78bfa");
+
+        if (feasible && profit === optProfit && !roundAwarded) {
+          roundAwarded = true;
+          solvedCount++;
+          saveInt(SOLVED_KEY, solvedCount);
+          if (1000 > bestScore) {
+            bestScore = 1000;
+            saveInt(BEST_KEY, bestScore);
+          }
+          info.textContent = "Exact optimum reached! €" + profit + " (1000/1000).";
+          info.style.color = "#50c878";
+        } else if (feasible && score > bestScore && profit > 0 && !revealed) {
+          bestScore = score;
+          saveInt(BEST_KEY, bestScore);
+        } else if (!feasible) {
+          info.textContent = "Over resource limit! Tap filled squares to clear or Undo.";
+          info.style.color = "#f87171";
+        } else if (profit < optProfit) {
+          info.textContent = "Feasible! Keep tuning to hit €" + optProfit + ".";
+          info.style.color = "#9fb3c8";
+        }
+
+        hud.textContent =
+          "Score: " + score + "/1000" +
+          " \u00b7 Best: " + bestScore +
+          " \u00b7 Solved: " + solvedCount;
+
+        btnUndo.disabled = history.length === 0;
+        btnReset.disabled = land === 0;
+      }
+
+      function render() {
+        const W = canvas.width;
+        const pad = 12;
+        const gap = 6;
+        const size = (W - pad * 2 - gap * (N - 1)) / N;
+
+        ctx.fillStyle = "#1b2838";
+        ctx.fillRect(0, 0, W, W);
+
+        for (let r = 0; r < N; r++) {
+          for (let c = 0; c < N; c++) {
+            const idx = r * N + c;
+            const x = pad + c * (size + gap);
+            const y = pad + r * (size + gap);
+            const val = grid[idx];
+
+            ctx.fillStyle = val >= 0 ? CROPS[val].color : "#141923";
+            ctx.strokeStyle = val >= 0 ? "rgba(255,255,255,0.22)" : "#2b3648";
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            ctx.roundRect(x, y, size, size, 8);
+            ctx.fill();
+            ctx.stroke();
+
+            ctx.textAlign = "center";
+            ctx.textBaseline = "middle";
+            if (val >= 0) {
+              ctx.fillStyle = val === 3 ? "#fef3c7" : "#0f172a";
+              ctx.font = "800 16px sans-serif";
+              ctx.fillText(CROPS[val].code, x + size / 2, y + size / 2 - 7);
+              ctx.font = "700 12px sans-serif";
+              ctx.fillText("€" + CROPS[val].profit, x + size / 2, y + size / 2 + 11);
+            } else {
+              ctx.fillStyle = "#475569";
+              ctx.font = "600 12px sans-serif";
+              ctx.fillText("1 ha", x + size / 2, y + size / 2);
+            }
+          }
+        }
+      }
+
+      canvas.addEventListener("click", (ev) => {
+        const rect = canvas.getBoundingClientRect();
+        const px = (ev.clientX - rect.left) * (canvas.width / rect.width);
+        const py = (ev.clientY - rect.top) * (canvas.height / rect.height);
+        const pad = 12;
+        const gap = 6;
+        const size = (canvas.width - pad * 2 - gap * (N - 1)) / N;
+
+        const c = Math.floor((px - pad) / (size + gap));
+        const r = Math.floor((py - pad) / (size + gap));
+        if (r < 0 || r >= N || c < 0 || c >= N) return;
+
+        const idx = r * N + c;
+        pushHistory();
+        grid[idx] = (grid[idx] === activeCrop) ? -1 : activeCrop;
+        updateUI();
+        render();
+      });
+
+      btnUndo.addEventListener("click", () => {
+        if (!history.length) return;
+        grid = history.pop();
+        updateUI();
+        render();
+      });
+
+      btnReset.addEventListener("click", () => {
+        pushHistory();
+        grid.fill(-1);
+        updateUI();
+        render();
+      });
+
+      btnOpt.addEventListener("click", () => {
+        revealed = true;
+        pushHistory();
+        let k = 0;
+        for (let c = 0; c < 4; c++) {
+          for (let n = 0; n < optMix[c]; n++) {
+            if (k < LAND_MAX) grid[k++] = c;
+          }
+        }
+        while (k < LAND_MAX) grid[k++] = -1;
+
+        optNote.textContent =
+          "Optimum €" + optProfit + ": " +
+          CROPS.map((cr, i) => cr.code + " " + optMix[i] + "ha").join(" · ");
+        info.textContent = "Loaded exact 1-ha integer optimum.";
+        info.style.color = "#50c878";
+        updateUI();
+        render();
+      });
+
+      btnNew.addEventListener("click", () => generateBoard());
+
+      generateBoard();
+    })();
+  </script>
+</body>
+</html>
